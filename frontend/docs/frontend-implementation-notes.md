@@ -27,6 +27,14 @@
 - Profile image editing is not exposed because the update route does not accept a profile-image field.
 - The checked-in update service does not perform an email OTP check or reset the existing email-verification timestamp when an email is changed; confirm the intended account-verification policy before production use.
 
+## Customer identity and address-book boundary
+
+- `POST /api/v1/customers/profile` resolves the signed-in user from the bearer token and creates a `CUSTOMER_IDENTITIES` record from the Auth profile if one does not already exist. It returns the customer identity `id`, `user_id`, `full_name`, `email` and `mobile`; this is separate from the global Auth profile.
+- Address list/create/update/delete/default operations require a positive `tenant_id`. The backend verifies the tenant is eligible and resolves or creates a `TENANT_CUSTOMERS` record for the signed-in customer. The address book is therefore scoped to each business/storefront, not global.
+- The confirmed address fields are `address_label`, `recipient_name`, `mobile`, `address_line_1`, `address_line_2`, `city`, `state`, `postal_code`, `country_code` and `is_default`. `address_line_1` is required (190 characters); optional limits are label 50, recipient 150, mobile 25, line 2 190, city/state 100 and postal code 15. Country defaults to `IN` and must be two characters.
+- Update/delete/default also require a positive `address_id`. Delete is a soft delete. Default changes are transactional and clear the prior default for that tenant-customer pair.
+- A dedicated address book should be integrated into the business-specific storefront/checkout flow once the frontend has a trustworthy selected tenant ID. Do not create a global address list or trust a manually entered tenant ID.
+
 ## Data and contract constraints
 
 The public home-summary response exposes categories, businesses and promotions. It does not provide verified monthly business rankings or monthly product rankings. The homepage therefore does not invent a "top business" or "top product" list, rank, rating, sales count or popularity score. A ranking feature still needs an approved ranking methodology and backend response.

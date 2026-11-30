@@ -1,9 +1,9 @@
 # BBG Frontend Implementation Status & Repository Audit
 
-**Audit date:** 23 November 2026  
+**Audit date:** 30 November 2026  
 **Repository:** `pawaprathamr593/BBG`  
 **Working branch:** `feature/frontend-development`  
-**Reviewed implementation head:** `d7d57d4f1ede1214b29d8b92020108c92f149bef`  
+**Reviewed implementation head:** `c20aa5d1325866bb5cb597bef0b80fdcc2d175c0`  
 **Scope:** Angular frontend only. Backend source and database files are inspected read-only and are not modified by this work.
 
 ## 1. Repository and technology baseline
@@ -31,6 +31,8 @@
 - Entrepreneur workspace loads active tenant memberships and provides a business selector. Tenant IDs are attached to tenant-scoped actions only after selection; the backend must still verify membership and authorization.
 - Business-context changes now clear displayed response/payload state and invalidate in-flight requests, preventing a late response from the previously selected tenant from repopulating the workspace.
 - Shared responsive workspace shell with Consumer, Entrepreneur and Platform Administrator configurations. Actions without confirmed DTOs retain a JSON payload editor rather than inventing field names.
+- Consumer account profile page at `/consumer/profile`, linked from the Consumer workspace. It reads the global Auth profile and updates only the backend-confirmed `full_name`, `email` and `mobile` fields; the response updates the in-memory AuthUser snapshot.
+- The separate customer identity profile read remains available in the Consumer workspace. Customer identity is distinct from the global account and is lazily created by the backend when absent.
 - Public marketplace pages: home, category browse, searchable/paginated business directory, storefront, product detail, promotion feed and promotion detail.
 - Storefront customer flows include sign-in return navigation, product variant/quantity selection, per-business cart, quantity update/removal/clear and checkout. Checkout displays the backend-confirmed unpaid state; no payment is implied.
 - Theme preference supports light, dark and system. SEO metadata, canonical/Open Graph metadata, JSON-LD, sitemap generation and a public-shell-only PWA service worker are present.
@@ -41,6 +43,8 @@
 - The backend permission records and scope discriminator are known, but the complete approved permission-code catalogue and route/action permission matrix still require owner confirmation. The Platform Administrator entry is scope-guarded; that does not replace per-action backend authorization.
 - Tenant selection is implemented as a frontend context selector. The backend remains responsible for tenant membership, resource ownership and permission checks on every request.
 - Several workspace actions still need confirmed field-level request/response DTOs before they can become dedicated forms. Do not infer fields from database columns.
+- Customer address service fields and operations are confirmed, but address records are scoped to a positive, eligible `tenant_id`; the service creates/resolves a tenant-customer record for that business. A global Consumer address book would violate this contract. Integrate address selection within a storefront/checkout context that can supply the correct tenant ID.
+- The checked-in profile-update service changes an email without issuing an OTP or resetting the existing email-verification timestamp. Confirm the account-verification policy before treating an updated email as verified or releasing this capability broadly.
 - OAuth provider routes and frontend popup/email-OTP orchestration exist, but provider credentials, callback configuration, account linking and live provider behavior still need verification.
 - API route registration/controller dispatch is not proof of complete service behavior. Local runtime integration, media delivery, checkout and tenant-isolation tests remain required.
 - Inventory, purchasing, payment gateway, offline writes, notifications, direct messaging and conditional tenant ERP modules remain inactive.
@@ -54,17 +58,18 @@
 
 ## 6. Validation
 
-- Implementation head `d7d57d4f1ede1214b29d8b92020108c92f149bef` passed GitHub Actions [Frontend validation run 45117066676](https://github.com/pawaprathamr593/BBG/actions/runs/45117066676) on 23 November 2026. Dependency installation, sitemap syntax validation, production build and unit tests passed; all 8 test files passed.
-- The corresponding [backend validation run 45117066600](https://github.com/pawaprathamr593/BBG/actions/runs/45117066600) also passed. This increment changed no backend source, routes, migrations or database files.
+- Implementation commit `c20aa5d1325866bb5cb597bef0b80fdcc2d175c0` passed GitHub Actions [Frontend validation run 46355771634](https://github.com/pawaprathamr593/BBG/actions/runs/46355771634) on 30 November 2026. Dependency installation, sitemap syntax validation, Angular production build and unit tests passed; all 8 test files and 23 tests passed.
+- The corresponding [backend validation run 46355771626](https://github.com/pawaprathamr593/BBG/actions/runs/46355771626) also passed. This increment changed no backend source, routes, migrations or database files.
 - `package.json` does not define a lint script or an E2E runner. Playwright/browser E2E and automated accessibility checks are not yet configured.
 - The production build succeeds with non-blocking component stylesheet budget warnings: `business-directory.scss` (4.01 kB), `workspace.scss` (7.97 kB), `storefront-section.scss` (5.86 kB), `home.scss` (7.63 kB), `storefront-layout.scss` (4.20 kB) and `storefront-cart.scss` (5.67 kB), against a 4.00 kB warning budget. Optimize these without changing the approved design.
 
 ## 7. Recommended next work
 
-1. Verify the new same-origin proxy locally with the Yii API running at port 8080, including refresh-cookie restoration and public marketplace home.
-2. Run a tenant-switch regression against the real API and confirm the server rejects unauthorized tenant IDs even if a client tampers with the request.
-3. Replace generic workspace JSON payloads with typed forms only after the backend DTO contracts and route-to-permission mapping are approved.
-4. Add Playwright journeys and accessibility checks for public discovery, sign-in, storefront cart/checkout and tenant switching.
+1. Verify the same-origin proxy and new Consumer account profile locally with Yii running at port 8080, including refresh-cookie restoration and public marketplace home.
+2. Confirm the backend email-change verification policy before production use of account email editing.
+3. Integrate the confirmed CustomerAddress DTOs into storefront checkout only after the selected storefront can provide its verified tenant context; keep addresses per tenant.
+4. Run a tenant-switch regression against the real API and confirm the server rejects unauthorized tenant IDs even if a client tampers with the request.
+5. Add Playwright journeys and accessibility checks for public discovery, sign-in, profile editing, storefront cart/checkout and tenant switching.
 
 ## 8. Safety and release controls
 

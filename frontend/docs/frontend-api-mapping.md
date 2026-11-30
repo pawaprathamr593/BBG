@@ -149,21 +149,29 @@ The checked-in Yii web middleware stack currently contains content negotiation, 
 
 ### API-CUST — consumer identity and addresses
 
-**Frontend screens:** Consumer profile/customer details, address book and checkout address selection.  
-**Calling service:** planned `CustomerService`.
+**Frontend screens:** Customer identity details and a per-business address book used by storefront checkout.  
+**Calling service:** planned `CustomerService`; the current Consumer workspace exposes the registered customer-profile read action.
 
 | Method | Exact path | Screen/action | Status / contract |
 |---|---|---|---|
-| POST | `/api/v1/customers/profile` | Customer profile | Registered; `getMyCustomerProfile` |
-| POST | `/api/v1/customers/addresses/list` | Address list | Registered; `listMyAddresses` |
-| POST | `/api/v1/customers/addresses/create` | Add address | Registered; `createMyAddress` |
-| POST | `/api/v1/customers/addresses/update` | Edit address | Registered; `updateMyAddress` |
-| POST | `/api/v1/customers/addresses/delete` | Delete address | Registered; `deleteMyAddress` |
-| POST | `/api/v1/customers/addresses/default` | Set default address | Registered; `setDefaultAddress` |
+| POST | `/api/v1/customers/profile` | Customer identity profile | Implemented; authenticated; `getMyCustomerProfile` |
+| POST | `/api/v1/customers/addresses/list` | Tenant-scoped address list | Implemented; requires positive `tenant_id`; `listMyAddresses` |
+| POST | `/api/v1/customers/addresses/create` | Add tenant-scoped address | Implemented; `createMyAddress` |
+| POST | `/api/v1/customers/addresses/update` | Edit tenant-scoped address | Implemented; requires `address_id`; `updateMyAddress` |
+| POST | `/api/v1/customers/addresses/delete` | Soft-delete address | Implemented; requires `address_id`; `deleteMyAddress` |
+| POST | `/api/v1/customers/addresses/default` | Set default address | Implemented; requires `address_id`; `setDefaultAddress` |
 
-**DTOs:** not yet present.  
-**Authentication:** authenticated consumer expected; guest/customer identity rules are pending.  
-**Missing contract:** customer identity linking, address fields, validation and guest checkout policy.
+**Backend behavior verified from CustomerServices/CustomerDao:**
+
+- `getMyCustomerProfile` resolves the authenticated user via the bearer access token. If no `CUSTOMER_IDENTITIES` row exists, it creates one from the current Auth profile; response data contains `id`, `user_id`, `full_name`, `email` and `mobile`.
+- Address operations require a positive `tenant_id`. The service verifies that the tenant is eligible and resolves or creates the authenticated user's tenant-customer record. Addresses are therefore **per tenant/storefront**, not a single global address book.
+- Address list returns `data.items`, with `id`, `address_label`, `recipient_name`, `mobile`, `address_line_1`, `address_line_2`, `city`, `state`, `postal_code`, `country_code` and `is_default`.
+- Create/update accept those address fields. `address_line_1` is required (maximum 190); optional limits are `address_label` 50, `recipient_name` 150, `mobile` 25, `address_line_2` 190, `city` 100, `state` 100 and `postal_code` 15. `country_code` defaults to `IN` and must contain exactly two characters. `is_default` is interpreted as a boolean-like value.
+- Create/update return the address `id`. Update/delete/default require a positive `address_id`. Delete sets the record's status to `Z`; default changes clear the prior default and set the requested address in a transaction.
+
+**Frontend DTOs:** the field contract is documented, but typed address DTOs and a dedicated address UI are not yet implemented.  
+**Authentication/tenant boundary:** bearer access token plus the storefront's selected tenant context; backend eligibility and customer ownership checks remain authoritative.  
+**Remaining integration decision:** the storefront must provide a trusted tenant ID to the checkout/address UI. Do not turn these routes into a global Consumer address book or accept an arbitrary tenant ID from a user-entered field. Guest identity/guest checkout policy also remains unconfirmed.
 
 ### API-ORD — cart and orders
 
@@ -410,7 +418,7 @@ Purchasing and inventory are future scope and must not be activated.
 |---|---|---|---|---|
 | Auth | `AuthService` | Login/register plus `UpdateProfileRequest` (`full_name`, `email`, `mobile`) | `AuthUser` | Login, registration, refresh, logout, permission bootstrap and Consumer account profile form implemented |
 | Marketplace | `MarketplaceService` | Marketplace request models | Marketplace response models | Implemented against checked-in marketplace source; runtime verification pending |
-| Consumer | `WorkspaceApiService` | Backend DTOs not finalized for customer/cart/order/enquiry/payment/engagement | Backend response data rendered without assumed fields | Authenticated workspace and registered route actions exposed; field-specific forms pending |
+| Consumer | `WorkspaceApiService` / `AuthService` | Account `UpdateProfileRequest` implemented; customer identity/address fields verified; cart/order/enquiry/payment/engagement DTOs remain open | `AuthUser`; customer/address response shapes documented | Account profile form implemented; customer profile read remains generic; tenant-scoped address UI and other field-specific forms pending |
 | Entrepreneur | `WorkspaceApiService` | Business/catalogue/order/enquiry/promotion/subscription DTOs not finalized | Backend response data rendered without assumed fields | Authenticated workspace and registered route actions exposed; tenant selection and field-specific forms pending |
 | Platform Administrator | `WorkspaceApiService` | Admin mutation DTOs not finalized | Backend response data rendered without assumed fields | Authenticated workspace and registered admin/analytics/health route actions exposed; approved permission map pending |
 | Tenant context | `WorkspaceApiService` | Tenant selector/activation contract not approved | Tenant list/detail/member responses not normalized | Read actions exposed; no tenant switching or inferred tenant ID |
@@ -428,19 +436,16 @@ Purchasing and inventory are future scope and must not be activated.
 8. Update this matrix as each integration is verified; never mark a route as complete based only on its presence in `routes.php`.
 
 
-## 7. Frontend implementation update — 13 November 2026
+## 7. Frontend implementation update — 30 November 2026
 
-The public marketplace slice is now implemented on feature/frontend-development:
+The public marketplace and shared authenticated workspace foundations remain in place. This increment adds the first dedicated Consumer account form:
 
-- MarketplaceService calls the exact registered POST routes and uses the controller-confirmed marketplaceParam envelope.
-- Request/response DTOs mirror the current MarketplaceServices and MarketplaceDao source, not database columns inferred as API fields.
-- Lazy public screens cover home summary, category links, business directory filters/pagination, business storefront/product list, product detail/variants, promotion feed and promotion detail/media references.
-- API loading, empty and error states are included. The UI does not fabricate business/product/promotion records.
-- Permission bootstrap uses the checked-in /api/v1/auth/permissions action and verified record structure. Platform permissions load after login/session refresh; tenant-scoped permissions require an explicit tenant ID and are not activated by a guessed tenant context.
-- Tests have been added for marketplace request envelopes/filter fields and permission scope isolation. They have not yet been executed.
-
-The full Angular build, test suite, browser checks and local API integration remain pending; this update is implementation evidence, not a production-readiness claim.
-
+- The authenticated `/consumer/profile` route is linked from the Consumer workspace Profile section.
+- `AuthService.loadProfile()` reads the global BBG account; `AuthService.updateProfile()` posts only the confirmed `full_name`, `email` and `mobile` fields to the registered profile-update route and refreshes the in-memory AuthUser snapshot.
+- The Consumer workspace retains its separate `getMyCustomerProfile` action. Customer identity is distinct from the global Auth profile and is lazily created by the backend when first read.
+- Customer address fields and service behavior are now documented. Address records are tenant-scoped; a dedicated UI is deferred until storefront checkout can supply the correct tenant context.
+- The implementation commit `c20aa5d1325866bb5cb597bef0b80fdcc2d175c0` passed GitHub Actions Frontend validation run [46355771634](https://github.com/pawaprathamr593/BBG/actions/runs/46355771634): production build and 23 unit tests across 8 files passed. The corresponding backend validation run [46355771626](https://github.com/pawaprathamr593/BBG/actions/runs/46355771626) passed.
+- Local API/browser integration, live cookie restoration, and browser E2E remain outstanding. The CI result validates compilation and unit tests, not live Yii behavior.
 
 ## 10. Workspace frontend integration
 
