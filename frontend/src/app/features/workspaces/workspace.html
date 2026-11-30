@@ -35,13 +35,12 @@
       @if(activeSection();as section){
         <div class="section-top"><div><p class="eyebrow">MANAGE</p><h2>{{ section.label }}</h2><p>{{ section.description }}</p></div>@if (section.route && section.actions.length > 0) { <span class="section-count">Dedicated page · {{ section.actions.length }} actions</span> } @else if (section.route) { <span class="section-count">Dedicated page</span> } @else { <span class="section-count">{{ section.actions.length }} actions</span> }</div>
         @if (section.route) {
-          <section class="action-panel profile-route-panel" aria-labelledby="profile-route-title">
-            <div class="action-workspace">
-              <p class="eyebrow">ACCOUNT DETAILS</p>
-              <h3 id="profile-route-title">Keep your account details up to date</h3>
-              <p class="request-note">Your name and contact details are shared across your BBG experiences. Review them in the dedicated account profile screen.</p>
-              <a class="button button-primary profile-route-link" [routerLink]="section.route">{{ section.routeLabel ?? 'Open settings' }} <span aria-hidden="true">→</span></a>
+          <section class="result-panel" aria-labelledby="profile-route-title">
+            <div class="result-heading">
+              <div><p class="eyebrow">ACCOUNT DETAILS</p><h3 id="profile-route-title">Keep your account details up to date</h3></div>
+              <button class="button button-primary" type="button" (click)="openSectionRoute(section.route!)">{{ section.routeLabel ?? 'Open settings' }} <span aria-hidden="true">→</span></button>
             </div>
+            <p class="request-note">Your name and contact details are shared across your BBG experiences. Review them in the dedicated account profile screen.</p>
           </section>
         }
         @if (section.actions.length > 0) {

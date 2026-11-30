@@ -1,7 +1,7 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { JsonPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../core/http/api-error';
 import { AuthService } from '../../core/auth/auth.service';
 import { ThemeService } from '../../core/theme/theme.service';
@@ -26,7 +26,7 @@ const listTenantsAction: WorkspaceAction = {
 
 @Component({
   selector: 'app-workspace',
-  imports: [FormsModule, JsonPipe, RouterLink],
+  imports: [FormsModule, JsonPipe],
   templateUrl: './workspace.html',
   styleUrl: './workspace.scss',
 })
@@ -56,6 +56,10 @@ export class Workspace implements OnInit {
 
   protected get accountName(): string {
     return this.auth.user()?.full_name || 'Signed in';
+  }
+
+  protected openSectionRoute(path: string): void {
+    void this.router.navigateByUrl(path);
   }
 
   protected async signOut(): Promise<void> {
