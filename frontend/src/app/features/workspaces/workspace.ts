@@ -76,7 +76,7 @@ export class Workspace implements OnInit {
       return;
     }
     const initial = this.activeAction();
-    if (initial && !initial.requiresPayload) void this.run(initial);
+    if (initial && !initial.requiresPayload && initial.autoRunOnSection !== false) void this.run(initial);
   }
 
   protected async loadTenants(): Promise<void> {
@@ -148,7 +148,7 @@ export class Workspace implements OnInit {
       const selected = this.tenantOptions().find((tenant) => tenant.id === tenantId);
       this.notice.set(selected ? `Managing ${selected.tenant_name}. Tenant access is checked again by BBG on every request.` : 'Business context updated.');
       const action = this.activeAction();
-      if (action?.tenantScoped && !action.requiresPayload) await this.run(action);
+      if (action?.tenantScoped && !action.requiresPayload && action.autoRunOnSection !== false) await this.run(action);
     } catch (cause) {
       if (activationId !== this.tenantActivationSequence) return;
       this.selectedTenantId.set(null);
@@ -163,7 +163,7 @@ export class Workspace implements OnInit {
     this.activeSectionId.set(section.id);
     this.activeAction.set(section.actions[0] ?? null);
     const first = section.actions[0];
-    if (first && !first.requiresPayload) void this.run(first);
+    if (first && !first.requiresPayload && first.autoRunOnSection !== false) void this.run(first);
   }
 
   protected selectAction(action: WorkspaceAction): void {

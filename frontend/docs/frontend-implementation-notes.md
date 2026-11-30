@@ -23,7 +23,7 @@
 - Added the authenticated `/consumer/profile` page and linked it from the Consumer workspace Profile section.
 - The form reads the current account through `POST /api/v1/auth/profile` and saves through `POST /api/v1/auth/profile/update`.
 - The request contains only the backend-confirmed `full_name`, `email` and `mobile` fields. The UI applies the checked-in validation limits and keeps the server response as the authoritative updated account snapshot.
-- This is the global BBG user profile. The separate customer identity and address-book routes remain generic until their DTOs and identity-linking behavior are confirmed.
+- This is the global BBG user profile. The separate customer identity record is created lazily by the backend on first read; its workspace read action is deliberately not auto-run when the Profile section opens. The address-book routes are tenant-scoped and remain generic until integrated into a storefront with the correct tenant context.
 - Profile image editing is not exposed because the update route does not accept a profile-image field.
 - The checked-in update service does not perform an email OTP check or reset the existing email-verification timestamp when an email is changed; confirm the intended account-verification policy before production use.
 
