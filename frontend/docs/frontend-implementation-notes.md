@@ -25,6 +25,7 @@
 - The request contains only the backend-confirmed `full_name`, `email` and `mobile` fields. The UI applies the checked-in validation limits and keeps the server response as the authoritative updated account snapshot.
 - This is the global BBG user profile. The separate customer identity and address-book routes remain generic until their DTOs and identity-linking behavior are confirmed.
 - Profile image editing is not exposed because the update route does not accept a profile-image field.
+- The checked-in update service does not perform an email OTP check or reset the existing email-verification timestamp when an email is changed; confirm the intended account-verification policy before production use.
 
 ## Data and contract constraints
 

@@ -33,7 +33,7 @@
     </aside>
     <main class="workspace-main">
       @if(activeSection();as section){
-        <div class="section-top"><div><p class="eyebrow">MANAGE</p><h2>{{ section.label }}</h2><p>{{ section.description }}</p></div>@if (section.route) { <span class="section-count">Dedicated page</span> } @else { <span class="section-count">{{ section.actions.length }} actions</span> }</div>
+        <div class="section-top"><div><p class="eyebrow">MANAGE</p><h2>{{ section.label }}</h2><p>{{ section.description }}</p></div>@if (section.route && section.actions.length > 0) { <span class="section-count">Dedicated page · {{ section.actions.length }} actions</span> } @else if (section.route) { <span class="section-count">Dedicated page</span> } @else { <span class="section-count">{{ section.actions.length }} actions</span> }</div>
         @if (section.route) {
           <section class="action-panel profile-route-panel" aria-labelledby="profile-route-title">
             <div class="action-workspace">
@@ -43,7 +43,8 @@
               <a class="button button-primary profile-route-link" [routerLink]="section.route">{{ section.routeLabel ?? 'Open settings' }} <span aria-hidden="true">→</span></a>
             </div>
           </section>
-        } @else {
+        }
+        @if (section.actions.length > 0) {
         <section class="action-panel">
           <div class="action-list" aria-label="Available actions">
             @for(action of section.actions;track action.path){
