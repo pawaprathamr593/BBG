@@ -444,7 +444,7 @@ The public marketplace and shared authenticated workspace foundations remain in 
 - `AuthService.loadProfile()` reads the global BBG account; `AuthService.updateProfile()` posts only the confirmed `full_name`, `email` and `mobile` fields to the registered profile-update route and refreshes the in-memory AuthUser snapshot.
 - The Consumer workspace retains its separate `getMyCustomerProfile` action. Customer identity is distinct from the global Auth profile and is lazily created by the backend when first read.
 - Customer address fields and service behavior are now documented. Address records are tenant-scoped; a dedicated UI is deferred until storefront checkout can supply the correct tenant context.
-- The implementation commit `c20aa5d1325866bb5cb597bef0b80fdcc2d175c0` passed GitHub Actions Frontend validation run [46355771634](https://github.com/pawaprathamr593/BBG/actions/runs/46355771634): production build and 23 unit tests across 8 files passed. The corresponding backend validation run [46355771626](https://github.com/pawaprathamr593/BBG/actions/runs/46355771626) passed.
+- The implementation commit `571f416b6f4f8e1dc0645ddc2933e7e67a0478d1` passed GitHub Actions Frontend validation run [46356050406](https://github.com/pawaprathamr593/BBG/actions/runs/46356050406): production build and 24 unit tests across 9 files passed. The corresponding backend validation run [46356050434](https://github.com/pawaprathamr593/BBG/actions/runs/46356050434) passed.
 - Local API/browser integration, live cookie restoration, and browser E2E remain outstanding. The CI result validates compilation and unit tests, not live Yii behavior.
 
 ## 10. Workspace frontend integration

@@ -3,7 +3,7 @@
 **Audit date:** 30 November 2026  
 **Repository:** `pawaprathamr593/BBG`  
 **Working branch:** `feature/frontend-development`  
-**Reviewed implementation head:** `c20aa5d1325866bb5cb597bef0b80fdcc2d175c0`  
+**Reviewed implementation head:** `571f416b6f4f8e1dc0645ddc2933e7e67a0478d1`  
 **Scope:** Angular frontend only. Backend source and database files are inspected read-only and are not modified by this work.
 
 ## 1. Repository and technology baseline
@@ -32,7 +32,7 @@
 - Business-context changes now clear displayed response/payload state and invalidate in-flight requests, preventing a late response from the previously selected tenant from repopulating the workspace.
 - Shared responsive workspace shell with Consumer, Entrepreneur and Platform Administrator configurations. Actions without confirmed DTOs retain a JSON payload editor rather than inventing field names.
 - Consumer account profile page at `/consumer/profile`, linked from the Consumer workspace. It reads the global Auth profile and updates only the backend-confirmed `full_name`, `email` and `mobile` fields; the response updates the in-memory AuthUser snapshot.
-- The separate customer identity profile read remains available in the Consumer workspace. Customer identity is distinct from the global account and is lazily created by the backend when absent.
+- The separate customer identity profile read remains available in the Consumer workspace. Customer identity is distinct from the global account and is lazily created by the backend when absent; the action now requires an explicit user click instead of running automatically on section entry.
 - Public marketplace pages: home, category browse, searchable/paginated business directory, storefront, product detail, promotion feed and promotion detail.
 - Storefront customer flows include sign-in return navigation, product variant/quantity selection, per-business cart, quantity update/removal/clear and checkout. Checkout displays the backend-confirmed unpaid state; no payment is implied.
 - Theme preference supports light, dark and system. SEO metadata, canonical/Open Graph metadata, JSON-LD, sitemap generation and a public-shell-only PWA service worker are present.
@@ -58,8 +58,8 @@
 
 ## 6. Validation
 
-- Implementation commit `c20aa5d1325866bb5cb597bef0b80fdcc2d175c0` passed GitHub Actions [Frontend validation run 46355771634](https://github.com/pawaprathamr593/BBG/actions/runs/46355771634) on 30 November 2026. Dependency installation, sitemap syntax validation, Angular production build and unit tests passed; all 8 test files and 23 tests passed.
-- The corresponding [backend validation run 46355771626](https://github.com/pawaprathamr593/BBG/actions/runs/46355771626) also passed. This increment changed no backend source, routes, migrations or database files.
+- Implementation commit `571f416b6f4f8e1dc0645ddc2933e7e67a0478d1` passed GitHub Actions [Frontend validation run 46356050406](https://github.com/pawaprathamr593/BBG/actions/runs/46356050406) on 30 November 2026. Dependency installation, sitemap syntax validation, Angular production build and unit tests passed; all 9 test files and 24 tests passed.
+- The corresponding [backend validation run 46356050434](https://github.com/pawaprathamr593/BBG/actions/runs/46356050434) passed PHP syntax and route/actionType checks; MySQL 8.4 migration validation is still running at the time of this audit. No backend source, routes, migrations or database files were changed by this frontend increment.
 - `package.json` does not define a lint script or an E2E runner. Playwright/browser E2E and automated accessibility checks are not yet configured.
 - The production build succeeds with non-blocking component stylesheet budget warnings: `business-directory.scss` (4.01 kB), `workspace.scss` (7.97 kB), `storefront-section.scss` (5.86 kB), `home.scss` (7.63 kB), `storefront-layout.scss` (4.20 kB) and `storefront-cart.scss` (5.67 kB), against a 4.00 kB warning budget. Optimize these without changing the approved design.
 
