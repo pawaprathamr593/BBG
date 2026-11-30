@@ -105,6 +105,12 @@ export const routes: Routes = [
     ],
   },
   {
+    path: 'consumer/profile',
+    canActivate: [authenticatedGuard],
+    loadComponent: () => import('./features/consumer/pages/profile/profile').then((m) => m.ConsumerProfile),
+    title: 'Account profile | BBG',
+  },
+  {
     path: 'consumer',
     canActivate: [authenticatedGuard],
     loadComponent: () => import('./features/workspaces/workspace').then((m) => m.Workspace),

@@ -1,6 +1,7 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { JsonPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError } from '../../core/http/api-error';
 import { AuthService } from '../../core/auth/auth.service';
@@ -26,7 +27,7 @@ const listTenantsAction: WorkspaceAction = {
 
 @Component({
   selector: 'app-workspace',
-  imports: [FormsModule, JsonPipe],
+  imports: [FormsModule, JsonPipe, RouterLink],
   templateUrl: './workspace.html',
   styleUrl: './workspace.scss',
 })

@@ -56,6 +56,20 @@ describe('AuthService permission context', () => {
         return pending.asObservable();
       }
 
+      if (path === '/api/v1/auth/profile/update') {
+        return of({
+          status: 'SUCCESS',
+          msgArr: ['User profile updated successfully.'],
+          data: {
+            user_id: 7,
+            full_name: 'Updated Test User',
+            email: 'updated@example.com',
+            mobile: '9876543210',
+            profile_image: null,
+          },
+        });
+      }
+
       if (path === '/api/v1/auth/logout') {
         return of({ status: 'SUCCESS', msgArr: [], data: [] });
       }
@@ -98,6 +112,31 @@ describe('AuthService permission context', () => {
     });
     pending.complete();
   }
+
+  it('updates the signed-in account profile and refreshes the auth user snapshot', async () => {
+    await signIn();
+    const payload = {
+      full_name: 'Updated Test User',
+      email: 'updated@example.com',
+      mobile: '9876543210',
+    };
+
+    const updated = await auth.updateProfile(payload);
+
+    expect(apiPost).toHaveBeenCalledWith(
+      '/api/v1/auth/profile/update',
+      { authParam: { actionType: 'updateProfile', actionData: payload } },
+      { headers: { Authorization: 'Bearer test-access-token' } },
+    );
+    expect(updated).toEqual({
+      user_id: 7,
+      full_name: 'Updated Test User',
+      email: 'updated@example.com',
+      mobile: '9876543210',
+      profile_image: null,
+    });
+    expect(auth.user()).toEqual(updated);
+  });
 
   it('applies only the latest tenant permission response', async () => {
     await signIn();

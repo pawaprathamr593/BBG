@@ -30,3 +30,9 @@ export interface RegisterRequest {
   mobile?: string;
   password: string;
 }
+
+export interface UpdateProfileRequest {
+  full_name: string;
+  email: string;
+  mobile: string;
+}

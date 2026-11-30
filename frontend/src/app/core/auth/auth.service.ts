@@ -5,7 +5,7 @@ import { ApiService } from '../http/api.service';
 import { ApiError } from '../http/api-error';
 import { ApiEnvelope } from '../http/api.models';
 import { PermissionContext, PermissionService } from '../permissions/permission.service';
-import { AuthResponseData, AuthUser, LoginRequest, RegisterRequest } from './auth.models';
+import { AuthResponseData, AuthUser, LoginRequest, RegisterRequest, UpdateProfileRequest } from './auth.models';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -200,6 +200,24 @@ export class AuthService {
     }
     this.user.set(response.data);
     this.isAuthenticated.set(true);
+    return response.data;
+  }
+
+  async updateProfile(payload: UpdateProfileRequest): Promise<AuthUser> {
+    const token = this.accessTokenState();
+    if (!token) throw new ApiError('Sign in before updating your profile.');
+
+    const response = await firstValueFrom(this.api.post<AuthUser>(
+      '/api/v1/auth/profile/update',
+      { authParam: { actionType: 'updateProfile', actionData: { ...payload } } },
+      { headers: { Authorization: `Bearer ${token}` } },
+    ));
+    this.assertSuccess(response, 'Unable to update profile.');
+    if (!response.data || Array.isArray(response.data)) {
+      throw new ApiError('The profile update response did not contain a user record.');
+    }
+
+    this.user.set(response.data);
     return response.data;
   }
 

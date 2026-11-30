@@ -41,20 +41,20 @@ The checked-in Yii web middleware stack currently contains content negotiation, 
 | POST | `/api/v1/auth/logout` | Logout | Registered; cookie + CSRF header |
 | POST | `/api/v1/auth/logout-all` | Revoke all sessions | Registered; bearer token required |
 | POST | `/api/v1/auth/profile` | Profile read | Registered; bearer token required |
-| POST | `/api/v1/auth/profile/update` | Profile edit | Checked-in AuthController/AuthServices/AuthDao implement updateProfile; older AUTH_MODULE_IMPLEMENTATION.md is stale on this point; frontend form not included |
+| POST | `/api/v1/auth/profile/update` | Account profile edit | Implemented; bearer token required; `full_name`, `email`, `mobile`; returns the updated public user record |
 | POST | `/api/v1/auth/permissions` | Permission bootstrap | Controller/service/DAO implementation verified; returns tenant_id and permission records (role_code, scope_type, permission_code, module_code). Tenant ID 0 resolves platform-scope assignments; positive IDs are tenant-scope and membership-checked. |
 
 **Existing frontend DTOs:** LoginRequest, RegisterRequest, AuthResponseData, AuthUser and the permission context/record DTOs. Permission records are returned as role_code, scope_type, permission_code and module_code; the context contains tenant_id and permissions. The checked-in AuthServices returns `tenant_id: null` for the platform permission request (`tenant_id: 0`) and echoes the positive tenant ID for a tenant-scoped request.  
-**Missing/uncertain:** profile-update DTO and final error field mapping.  
+**Profile-update contract confirmed from checked-in AuthServices/AuthDao:** `full_name` is required (maximum 150 characters); `email` and `mobile` are optional individually but at least one must remain present; email must be valid and no longer than 190 characters; mobile is limited to 25 characters. Changed email/mobile values must be unique. Blank contact values preserve their existing server-side values. Success returns the public user fields `user_id`, `full_name`, `email`, `mobile`, `profile_image` in `data`; failures use the standard `status` / `msgArr` / `data` envelope. Runtime HTTP/error mapping still needs integration verification.  
 **Authentication:** login/register public; refresh/logout cookie-based; profile/logout-all bearer-token protected.  
 **Provider login:** the backend route catalogue registers provider start/callback routes for Google, Apple, Facebook and Instagram, plus email OTP send/verify routes. The frontend contains popup and email OTP orchestration. Provider credentials, callback URLs, account-linking behavior and live end-to-end verification remain environment-dependent; route registration alone does not make provider sign-in production-ready.
 
 ### API-USER — user profile and account management
 
-**Frontend screens:** Profile and account settings.  
-**Calling service:** ProfileService is planned; profile read currently belongs to AuthService.  
-**Backend mapping:** no standalone /users/* routes found. Profile read is POST /api/v1/auth/profile. The checked-in AuthController and AuthServices contain the updateProfile dispatch and service/DAO implementation for POST /api/v1/auth/profile/update; this conflicts with the older backend/AUTH_MODULE_IMPLEMENTATION.md note that profile update was not part of the initial increment. The checked-in source is newer evidence, but a frontend profile form is not included in this increment.  
-**DTO/auth/permission:** reuse no new fields until response schema is confirmed; authenticated profile access. Platform user administration is mapped separately under API-ADMIN.
+**Frontend screens:** Consumer account profile at `/consumer/profile`.  
+**Calling service:** `AuthService.loadProfile()` and `AuthService.updateProfile()`.  
+**Backend mapping:** profile read is POST `/api/v1/auth/profile`; update is POST `/api/v1/auth/profile/update`. The update route resolves the authenticated user from the bearer access token and updates only `full_name`, `email` and `mobile`.  
+**DTO/auth/permission:** `UpdateProfileRequest` mirrors those three confirmed fields; the response reuses `AuthUser`. This is the global BBG user profile, not the separate customer identity/address book exposed by API-CUST. No profile-image update is included because the route does not accept it.
 
 ### API-PUB — public home, directory, storefront and product discovery
 
@@ -408,7 +408,7 @@ Purchasing and inventory are future scope and must not be activated.
 
 | Feature | Frontend service | Request DTO | Response DTO | Current frontend status |
 |---|---|---|---|---|
-| Auth | `AuthService` | Auth request models for login/register; profile-update fields remain open | Auth response/user models | Login, registration, refresh, logout and permission bootstrap implemented; profile update exposed through workspace payload editor |
+| Auth | `AuthService` | Login/register plus `UpdateProfileRequest` (`full_name`, `email`, `mobile`) | `AuthUser` | Login, registration, refresh, logout, permission bootstrap and Consumer account profile form implemented |
 | Marketplace | `MarketplaceService` | Marketplace request models | Marketplace response models | Implemented against checked-in marketplace source; runtime verification pending |
 | Consumer | `WorkspaceApiService` | Backend DTOs not finalized for customer/cart/order/enquiry/payment/engagement | Backend response data rendered without assumed fields | Authenticated workspace and registered route actions exposed; field-specific forms pending |
 | Entrepreneur | `WorkspaceApiService` | Business/catalogue/order/enquiry/promotion/subscription DTOs not finalized | Backend response data rendered without assumed fields | Authenticated workspace and registered route actions exposed; tenant selection and field-specific forms pending |

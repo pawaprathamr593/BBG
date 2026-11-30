@@ -1,0 +1,72 @@
+<main class="profile-page">
+  <a class="profile-back" routerLink="/consumer"><span aria-hidden="true">←</span> Back to your space</a>
+
+  <header class="profile-heading">
+    <p class="eyebrow">CONSUMER ACCOUNT</p>
+    <h1>Account profile</h1>
+    <p>Manage the name and contact details connected to your BBG account. These details are shared across your BBG experiences.</p>
+  </header>
+
+  <section class="profile-card" aria-label="Account profile details">
+    @if (loading()) {
+      <p class="profile-loading" role="status">Refreshing your account details…</p>
+    }
+    @if (error()) {
+      <div class="profile-alert profile-alert-error" role="alert">{{ error() }}</div>
+    }
+    @if (notice()) {
+      <div class="profile-alert profile-alert-success" role="status">{{ notice() }}</div>
+    }
+
+    <form [formGroup]="form" (ngSubmit)="saveProfile()" novalidate>
+      <fieldset [disabled]="loading() || saving()">
+        <legend>Personal details</legend>
+        <div class="profile-form-grid">
+          <div class="profile-field profile-field-wide">
+            <label for="profile-full-name">Full name</label>
+            <input id="profile-full-name" type="text" formControlName="full_name" autocomplete="name" maxlength="150" />
+            @if (form.controls.full_name.touched && form.controls.full_name.hasError('required')) {
+              <small class="field-error">Enter your full name.</small>
+            }
+            @if (form.controls.full_name.touched && form.controls.full_name.hasError('maxlength')) {
+              <small class="field-error">Your name must be 150 characters or fewer.</small>
+            }
+          </div>
+
+          <div class="profile-field">
+            <label for="profile-email">Email address</label>
+            <input id="profile-email" type="email" formControlName="email" autocomplete="email" maxlength="190" aria-describedby="profile-contact-help" />
+            @if (form.controls.email.touched && form.controls.email.hasError('email')) {
+              <small class="field-error">Enter a valid email address.</small>
+            }
+            @if (form.controls.email.touched && form.controls.email.hasError('maxlength')) {
+              <small class="field-error">Email must be 190 characters or fewer.</small>
+            }
+          </div>
+
+          <div class="profile-field">
+            <label for="profile-mobile">Mobile number</label>
+            <input id="profile-mobile" type="tel" formControlName="mobile" autocomplete="tel" maxlength="25" aria-describedby="profile-contact-help" />
+            @if (form.controls.mobile.touched && form.controls.mobile.hasError('maxlength')) {
+              <small class="field-error">Mobile number must be 25 characters or fewer.</small>
+            }
+          </div>
+        </div>
+
+        <p class="profile-help" id="profile-contact-help">Keep at least one email address or mobile number on your account. Leave a contact field blank to retain its existing value.</p>
+        @if (form.hasError('contactMethodRequired') && (form.controls.email.touched || form.controls.mobile.touched)) {
+          <p class="field-error" role="alert">At least one email address or mobile number is required.</p>
+        }
+      </fieldset>
+
+      <div class="profile-actions">
+        <a class="profile-cancel" routerLink="/consumer">Cancel</a>
+        <button class="profile-save" type="submit" [disabled]="loading() || saving() || form.invalid || form.pristine">
+          @if (saving()) { Saving… } @else { Save changes }
+        </button>
+      </div>
+    </form>
+  </section>
+
+  <p class="profile-footnote">Your account details are updated by BBG after the server confirms the change. Email and mobile values must be unique to your account.</p>
+</main>

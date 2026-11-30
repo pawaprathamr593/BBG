@@ -2,3 +2,5 @@
 
 
 .tenant-context{display:grid;grid-template-columns:1fr minmax(220px,340px);gap:16px;margin:0 0 22px;padding:18px;background:var(--bbg-surface);border:1px solid var(--bbg-border);border-radius:12px}.tenant-context h2{margin:0;color:var(--bbg-ink);font-size:1.05rem}.tenant-context>div>p:last-child{margin:7px 0 0;color:var(--bbg-muted);font-size:.76rem;line-height:1.55}.tenant-context label{display:grid;gap:7px;color:var(--bbg-ink);font-size:.74rem;font-weight:700}.tenant-context select{width:100%;min-height:42px;padding:0 12px;color:var(--bbg-ink);background:var(--bbg-page);border:1px solid var(--bbg-border);border-radius:8px;font:inherit;font-size:.8rem}.tenant-loading{color:var(--bbg-muted);font-size:.72rem}.scope-label{display:inline-flex;align-items:center;min-height:30px;padding:0 9px;color:var(--bbg-primary-strong);background:var(--bbg-primary-soft);border-radius:7px;font-size:.67rem;font-weight:750}@media(max-width:620px){.tenant-context{grid-template-columns:1fr;padding:16px}}
+
+.profile-route-panel{display:block}.profile-route-link{display:inline-flex;align-items:center;margin-top:18px;text-decoration:none}

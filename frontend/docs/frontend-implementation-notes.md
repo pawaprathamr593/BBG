@@ -18,6 +18,14 @@
 - PWA manifest, icon, offline fallback and a public-shell service worker are included. The service worker excludes API and sensitive/private paths from caching.
 - Responsive styling, keyboard skip links, visible focus states and reduced-motion handling are retained or applied to the updated layouts.
 
+## Consumer account profile
+
+- Added the authenticated `/consumer/profile` page and linked it from the Consumer workspace Profile section.
+- The form reads the current account through `POST /api/v1/auth/profile` and saves through `POST /api/v1/auth/profile/update`.
+- The request contains only the backend-confirmed `full_name`, `email` and `mobile` fields. The UI applies the checked-in validation limits and keeps the server response as the authoritative updated account snapshot.
+- This is the global BBG user profile. The separate customer identity and address-book routes remain generic until their DTOs and identity-linking behavior are confirmed.
+- Profile image editing is not exposed because the update route does not accept a profile-image field.
+
 ## Data and contract constraints
 
 The public home-summary response exposes categories, businesses and promotions. It does not provide verified monthly business rankings or monthly product rankings. The homepage therefore does not invent a "top business" or "top product" list, rank, rating, sales count or popularity score. A ranking feature still needs an approved ranking methodology and backend response.
