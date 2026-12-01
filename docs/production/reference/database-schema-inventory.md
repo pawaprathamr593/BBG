@@ -1,0 +1,17 @@
+# Database Schema Inventory
+
+**Verified Database:** `bbg` on MySQL `8.4` (`InnoDB`, `utf8mb4`)  
+**Total Verified Tables:** **84**  
+**Full Table-by-Table Breakdown:** [`backend/database/PRODUCTION_DATABASE_GUIDE.md`](../../../backend/database/PRODUCTION_DATABASE_GUIDE.md)  
+**Full SQL Dump:** [`backend/database/dumps/bbg_full_dump_20261130.sql`](../../../backend/database/dumps/bbg_full_dump_20261130.sql)
+
+## Domain Breakdown
+
+| Domain | Tables | Highlighted Active Tables |
+|---|---|---|
+| Identity, Auth & RBAC | 8 | `USERS`, `USER_IDENTITIES`, `USER_SESSIONS`, `ROLES`, `PERMISSIONS`, `ROLE_PERMISSIONS`, `USER_ROLE_ASSIGNMENTS`, `AUDIT_LOGS` |
+| Tenants, Onboarding & PAN | 13 | `TENANTS`, `TENANT_MEMBERSHIPS`, `BUSINESS_PROFILES`, `STOREFRONT_SETTINGS`, `BUSINESS_TAX_IDENTIFIERS`, `BUSINESS_PAN_DOCUMENTS`, `BUSINESS_PAN_REQUIREMENTS`, `BBG_BCN_SERIAL_COUNTER` *(+ 3 dormant `BUSINESS_APPLICATION*` tables)* |
+| Subscriptions & Billing | 7 | `PLANS`, `PLAN_ENTITLEMENTS`, `TENANT_SUBSCRIPTIONS`, `SUBSCRIPTION_PAYMENT_PROOFS`, `TENANT_SUBSCRIPTION_PAYMENT_INSTRUCTIONS`, `TENANT_SUBSCRIPTION_REVIEW_HISTORY`, `PLATFORM_PAYMENT_QR_CONFIG` |
+| Marketplace, Catalogue & Engagement | 17 | `CATEGORIES`, `PRODUCTS`, `PRODUCT_VARIANTS`, `PRODUCT_MEDIA`, `PRODUCT_REVIEWS`, `PROMOTIONAL_POSTS`, `POST_MEDIA`, `COMMENTS`, `CONTENT_LIKES`, `CONTENT_REPORTS` |
+| Customers, Carts, Orders & Enquiries | 17 | `CUSTOMER_IDENTITIES`, `CUSTOMER_ADDRESSES`, `TENANT_CUSTOMERS`, `CARTS`, `CART_ITEMS`, `ORDERS`, `ORDER_ITEMS`, `CUSTOMER_ENQUIRIES`, `ENQUIRY_MESSAGES`, `PAYMENTS`, `INVOICES`, `NOTIFICATIONS` |
+| Modules, Stores, Inventory & Expenses | 22 | `MODULES`, `STORES`, `SUPPLIERS`, `PURCHASE_ORDERS`, `GOODS_RECEIPTS`, `STOCK_BALANCES`, `STOCK_MOVEMENTS`, `EXPENSES`, `CASH_SESSIONS` |

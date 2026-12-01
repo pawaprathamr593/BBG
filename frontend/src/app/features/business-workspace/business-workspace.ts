@@ -13,6 +13,11 @@ import {
   BusinessRegistrationApiService,
 } from '../../core/business/business-registration-api.service';
 import { WorkspaceContextService } from '../../core/workspace/workspace-context.service';
+import {
+  BusinessPanStatusResponse,
+  PanComplianceApiService,
+  PanOwnerType,
+} from '../../core/pan/pan-compliance-api.service';
 import { GracePeriodInfo, getGracePeriodInfo } from '../../core/subscription/subscription-plan.utils';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 import { PaginationComponent } from '../../shared/components/pagination/pagination.component';
@@ -28,6 +33,7 @@ import { PaginationComponent } from '../../shared/components/pagination/paginati
 export class BusinessWorkspace implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly api = inject(BusinessRegistrationApiService);
+  private readonly panApi = inject(PanComplianceApiService);
   private readonly workspace = inject(WorkspaceContextService);
   private readonly router = inject(Router);
 
@@ -46,8 +52,97 @@ export class BusinessWorkspace implements OnInit {
   readonly rejectedPaymentBusinessIds = signal<number[]>([]);
   readonly rejectedPaymentReasons = signal<Record<number, string>>({});
   readonly gracePeriodsByTenantId = signal<Record<number, GracePeriodInfo>>({});
+  readonly panStatusByTenantId = signal<Record<number, BusinessPanStatusResponse>>({});
+  readonly panModalTenantId = signal<number | null>(null);
+  readonly panOwnerType = signal<PanOwnerType>('BUSINESS');
+  readonly panNumber = signal('');
+  readonly panHolderName = signal('');
+  readonly panDocumentFile = signal<File | null>(null);
+  readonly panModalError = signal('');
+  readonly panModalBusy = signal(false);
   readonly actionBusy = signal<string | null>(null);
   readonly actionError = signal<string>('');
+
+  panStatusFor(tenantId: number): BusinessPanStatusResponse | null {
+    return this.panStatusByTenantId()[tenantId] ?? null;
+  }
+
+  openPanModal(tenantId: number): void {
+    const existing = this.panStatusFor(tenantId)?.current;
+    this.panModalTenantId.set(tenantId);
+    this.panOwnerType.set(existing?.pan_owner_type ?? 'BUSINESS');
+    this.panNumber.set('');
+    this.panHolderName.set(existing?.pan_holder_name ?? '');
+    this.panDocumentFile.set(null);
+    this.panModalError.set('');
+  }
+
+  closePanModal(): void {
+    this.panModalTenantId.set(null);
+    this.panModalError.set('');
+    this.panDocumentFile.set(null);
+  }
+
+  onPanOwnerTypeChange(type: PanOwnerType): void {
+    this.panOwnerType.set(type);
+    if (type === 'BUSINESS') {
+      this.panHolderName.set('');
+    }
+  }
+
+  onPanNumberInput(value: string): void {
+    this.panNumber.set(value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10));
+  }
+
+  onPanFileSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.panDocumentFile.set(input.files?.[0] ?? null);
+    this.panModalError.set('');
+  }
+
+  async submitPanUpdate(): Promise<void> {
+    const tenantId = this.panModalTenantId();
+    if (!tenantId || this.panModalBusy()) return;
+
+    const pan = this.panNumber().trim().toUpperCase();
+    if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) {
+      this.panModalError.set('Enter a valid 10-character PAN (e.g. ABCDE1234F).');
+      return;
+    }
+    if (this.panOwnerType() === 'INDIVIDUAL' && !this.panHolderName().trim()) {
+      this.panModalError.set('Enter the individual PAN holder name.');
+      return;
+    }
+    const file = this.panDocumentFile();
+    if (!file) {
+      this.panModalError.set('Upload the PAN card document (JPG, PNG, WEBP, or PDF).');
+      return;
+    }
+
+    this.panModalBusy.set(true);
+    this.panModalError.set('');
+    try {
+      const uploaded = await this.panApi.uploadPanDocument(tenantId, file);
+      await this.panApi.saveBusinessPan({
+        tenant_id: tenantId,
+        pan_owner_type: this.panOwnerType(),
+        pan_number: pan,
+        pan_holder_name:
+          this.panOwnerType() === 'INDIVIDUAL' ? this.panHolderName().trim() : undefined,
+        s3_object_key: uploaded.object_key,
+        original_file_name: uploaded.original_file_name,
+        mime_type: uploaded.mime_type,
+        file_size: uploaded.file_size,
+      });
+      const updated = await this.panApi.getMyBusinessPan(tenantId);
+      this.panStatusByTenantId.update((prev) => ({ ...prev, [tenantId]: updated }));
+      this.closePanModal();
+    } catch (error) {
+      this.panModalError.set(this.auth.errorMessage(error));
+    } finally {
+      this.panModalBusy.set(false);
+    }
+  }
 
   gracePeriodFor(tenantId: number): GracePeriodInfo | null {
     return this.gracePeriodsByTenantId()[tenantId] ?? null;
@@ -145,6 +240,23 @@ export class BusinessWorkspace implements OnInit {
       );
       this.gracePeriodsByTenantId.set(
         Object.fromEntries(activeGrace.map((item) => [item.tenantId, item.info])),
+      );
+      const panEntries = await Promise.all(
+        applications.map(async (business) => {
+          try {
+            const pan = await this.panApi.getMyBusinessPan(business.tenant_id);
+            return [business.tenant_id, pan] as const;
+          } catch {
+            return null;
+          }
+        }),
+      );
+      this.panStatusByTenantId.set(
+        Object.fromEntries(
+          panEntries.filter(
+            (entry): entry is readonly [number, BusinessPanStatusResponse] => entry !== null,
+          ),
+        ),
       );
     } catch (error) {
       this.error.set(this.auth.errorMessage(error));

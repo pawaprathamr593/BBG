@@ -317,6 +317,121 @@
               </label>
             </div>
 
+            <!-- PAN COMPLIANCE VERIFICATION SECTION -->
+            <section class="pan-compliance-section" aria-labelledby="pan-section-heading">
+              <div class="pan-section-header">
+                <div>
+                  <h2 id="pan-section-heading">PAN Compliance Details</h2>
+                  <p>
+                    Required for final business submission. You can still save an incomplete draft
+                    without PAN and complete this before submitting.
+                  </p>
+                </div>
+                @if (savedPan(); as panRecord) {
+                  <span class="pan-status-pill" [attr.data-status]="panRecord.verification_status">
+                    {{ panRecord.pan_masked }} · {{ panRecord.verification_status }}
+                  </span>
+                }
+              </div>
+
+              @if (savedPan()?.verification_status === 'REJECTED' && savedPan()?.rejection_reason) {
+                <div class="notice error" role="alert">
+                  <span aria-hidden="true">⚠️</span>
+                  <span>
+                    <strong>Previous PAN Rejected:</strong> {{ savedPan()?.rejection_reason }}
+                  </span>
+                </div>
+              }
+
+              @if (panError()) {
+                <div class="notice error" role="alert">
+                  <span aria-hidden="true">⚠️</span>
+                  <span>{{ panError() }}</span>
+                </div>
+              }
+
+              <div class="field-grid">
+                <div class="field full">
+                  <span class="field-label">
+                    PAN Ownership Type <span class="required-marker">*</span>
+                  </span>
+                  <div class="pan-owner-toggle" role="radiogroup" aria-label="PAN ownership type">
+                    <button
+                      type="button"
+                      class="pan-owner-btn"
+                      [class.active]="panOwnerType() === 'BUSINESS'"
+                      (click)="onPanOwnerTypeChange('BUSINESS')"
+                    >
+                      Business PAN
+                    </button>
+                    <button
+                      type="button"
+                      class="pan-owner-btn"
+                      [class.active]="panOwnerType() === 'INDIVIDUAL'"
+                      (click)="onPanOwnerTypeChange('INDIVIDUAL')"
+                    >
+                      Individual PAN
+                    </button>
+                  </div>
+                </div>
+
+                <label class="field">
+                  <span class="field-label">
+                    PAN Number <span class="required-marker">*</span>
+                  </span>
+                  <input
+                    type="text"
+                    maxlength="10"
+                    [value]="panNumber()"
+                    (input)="onPanNumberInput($any($event.target).value)"
+                    placeholder="ABCDE1234F"
+                    autocomplete="off"
+                  />
+                  <span class="field-hint">10-character format: 5 letters, 4 digits, 1 letter.</span>
+                </label>
+
+                @if (panOwnerType() === 'INDIVIDUAL') {
+                  <label class="field">
+                    <span class="field-label">
+                      PAN Holder Name <span class="required-marker">*</span>
+                    </span>
+                    <input
+                      type="text"
+                      maxlength="180"
+                      [value]="panHolderName()"
+                      (input)="panHolderName.set($any($event.target).value)"
+                      placeholder="Full name as printed on PAN card"
+                    />
+                  </label>
+                }
+
+                <div class="field full">
+                  <span class="field-label">
+                    PAN Card Document <span class="required-marker">*</span>
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    (change)="onPanDocumentSelected($event)"
+                  />
+                  <span class="field-hint">
+                    @if (panDocumentFile(); as file) {
+                      Selected: {{ file.name }}
+                    } @else if (savedPan()?.original_file_name) {
+                      Saved on file: {{ savedPan()?.original_file_name }} (upload a new file to
+                      replace)
+                    } @else {
+                      Accepted: JPG, PNG, WEBP, or PDF (Max 5MB). Stored privately in encrypted
+                      storage.
+                    }
+                  </span>
+                  @if (panUploadProgress() !== null) {
+                    <span class="field-hint">Uploading PAN document: {{ panUploadProgress() }}%</span>
+                  }
+                </div>
+              </div>
+            </section>
+
             <!-- Draft Save Note -->
             <div class="draft-note-box">
               <span class="info-icon" aria-hidden="true">ℹ</span>

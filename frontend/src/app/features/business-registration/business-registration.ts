@@ -9,6 +9,11 @@ import {
   BusinessRegistrationApiService,
   SubscriptionPlan,
 } from '../../core/business/business-registration-api.service';
+import {
+  PanComplianceApiService,
+  PanOwnerType,
+  PanSubmissionRecord,
+} from '../../core/pan/pan-compliance-api.service';
 import { PlanCardComponent } from '../../shared/components/plan-card/plan-card.component';
 import { parseOfferedPlanFeatures } from '../../core/subscription/subscription-plan.utils';
 
@@ -23,6 +28,7 @@ import { parseOfferedPlanFeatures } from '../../core/subscription/subscription-p
 export class BusinessRegistration implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly api = inject(BusinessRegistrationApiService);
+  private readonly panApi = inject(PanComplianceApiService);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -51,6 +57,13 @@ export class BusinessRegistration implements OnInit {
   readonly isRejectedApplication = computed(
     () => this.application()?.approval_status === 'REJECTED',
   );
+  readonly panOwnerType = signal<PanOwnerType>('BUSINESS');
+  readonly panNumber = signal('');
+  readonly panHolderName = signal('');
+  readonly panDocumentFile = signal<File | null>(null);
+  readonly panUploadProgress = signal<number | null>(null);
+  readonly panError = signal('');
+  readonly savedPan = signal<PanSubmissionRecord | null>(null);
   readonly form = this.fb.nonNullable.group({
     business_name: ['', [Validators.required, Validators.maxLength(180)]],
     business_slug: [
@@ -119,6 +132,18 @@ export class BusinessRegistration implements OnInit {
           postal_code: existing.postal_code,
         });
         this.coordinates.set({ latitude: existing.latitude, longitude: existing.longitude });
+        try {
+          const panRes = await this.panApi.getMyBusinessPan(tenantId);
+          this.savedPan.set(panRes.current);
+          if (panRes.current) {
+            this.panOwnerType.set(panRes.current.pan_owner_type);
+            if (panRes.current.pan_holder_name) {
+              this.panHolderName.set(panRes.current.pan_holder_name);
+            }
+          }
+        } catch {
+          // Non-blocking: draft may not have PAN yet
+        }
         const pendingPayment = await this.api.getCurrentApplicationSubscription(
           businessId,
           tenantId,
@@ -281,6 +306,97 @@ export class BusinessRegistration implements OnInit {
     }
   }
 
+  onPanOwnerTypeChange(type: PanOwnerType): void {
+    this.panOwnerType.set(type);
+    if (type === 'BUSINESS') {
+      this.panHolderName.set('');
+    }
+    this.panError.set('');
+  }
+
+  onPanNumberInput(value: string): void {
+    this.panNumber.set(value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10));
+    this.panError.set('');
+  }
+
+  onPanDocumentSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0] ?? null;
+    this.panError.set('');
+    if (!file) {
+      this.panDocumentFile.set(null);
+      return;
+    }
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+    if (!allowed.includes(file.type.toLowerCase())) {
+      this.panError.set('PAN document must be JPG, PNG, WEBP, or PDF.');
+      this.panDocumentFile.set(null);
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      this.panError.set('PAN document must be 5MB or smaller.');
+      this.panDocumentFile.set(null);
+      return;
+    }
+    this.panDocumentFile.set(file);
+  }
+
+  private validatePanForSubmission(): boolean {
+    this.panError.set('');
+    const saved = this.savedPan();
+    const hasNewPanInput =
+      this.panNumber().trim() !== '' || this.panDocumentFile() !== null;
+
+    // Allow proceeding if draft already has an active PENDING/VERIFIED PAN and user didn't start editing a new one
+    if (!hasNewPanInput && saved && ['PENDING', 'VERIFIED'].includes(saved.verification_status)) {
+      return true;
+    }
+
+    const pan = this.panNumber().trim().toUpperCase();
+    if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) {
+      this.panError.set('Enter a valid 10-character PAN (e.g. ABCDE1234F).');
+      return false;
+    }
+    if (this.panOwnerType() === 'INDIVIDUAL' && !this.panHolderName().trim()) {
+      this.panError.set('Enter the individual PAN holder name.');
+      return false;
+    }
+    if (!this.panDocumentFile()) {
+      this.panError.set('Upload the PAN card document (JPG, PNG, WEBP, or PDF).');
+      return false;
+    }
+    return true;
+  }
+
+  private async persistPanIfNeeded(tenantId: number): Promise<void> {
+    const file = this.panDocumentFile();
+    const pan = this.panNumber().trim().toUpperCase();
+    if (!file || !pan) return;
+
+    this.panUploadProgress.set(0);
+    try {
+      const uploaded = await this.panApi.uploadPanDocument(tenantId, file, (pct) => {
+        this.panUploadProgress.set(pct);
+      });
+      const saved = await this.panApi.saveBusinessPan({
+        tenant_id: tenantId,
+        pan_owner_type: this.panOwnerType(),
+        pan_number: pan,
+        pan_holder_name:
+          this.panOwnerType() === 'INDIVIDUAL' ? this.panHolderName().trim() : undefined,
+        s3_object_key: uploaded.object_key,
+        original_file_name: uploaded.original_file_name,
+        mime_type: uploaded.mime_type,
+        file_size: uploaded.file_size,
+      });
+      this.savedPan.set(saved);
+      this.panDocumentFile.set(null);
+      this.panNumber.set('');
+    } finally {
+      this.panUploadProgress.set(null);
+    }
+  }
+
   async continueToPlans(): Promise<void> {
     this.form.markAllAsTouched();
     const values = this.form.getRawValue();
@@ -296,9 +412,17 @@ export class BusinessRegistration implements OnInit {
       this.error.set('Complete the business email, phone and full address before choosing a plan.');
       return;
     }
+    if (!this.validatePanForSubmission()) {
+      this.error.set(this.panError() || 'Complete the required PAN compliance details before submitting.');
+      return;
+    }
     if (!(await this.saveDraft())) return;
     this.busy.set(true);
     try {
+      const tenantId = this.application()?.tenant_id;
+      if (tenantId) {
+        await this.persistPanIfNeeded(tenantId);
+      }
       const plans = await this.api.getActivePlans();
       if (!plans.length)
         throw new Error(
@@ -395,9 +519,14 @@ export class BusinessRegistration implements OnInit {
       this.error.set('Please fill in all required fields before resubmitting your application.');
       return;
     }
+    if (!this.validatePanForSubmission()) {
+      this.error.set(this.panError() || 'Complete the required PAN compliance details before resubmitting.');
+      return;
+    }
     this.busy.set(true);
     this.error.set('');
     try {
+      await this.persistPanIfNeeded(application.tenant_id);
       const res = await this.api.resubmitApplication(
         this.payload(),
         application.business_id,

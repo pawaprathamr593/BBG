@@ -56,6 +56,8 @@ final class AdminController
             '/api/v1/admin/moderation/history' => 'listModerationHistory',
             '/api/v1/admin/health/summary' => 'getSafeSystemHealth',
             '/api/v1/admin/plans/list' => 'listAdminPlans',
+            '/api/v1/admin/businesses/pan/queue' => 'listAdminPanQueue',
+            '/api/v1/admin/businesses/pan/detail' => 'getAdminPanDetail',
         ];
         $manageActions = [
             '/api/v1/admin/users/suspend' => 'suspendPlatformUser',
@@ -63,6 +65,9 @@ final class AdminController
             '/api/v1/admin/businesses/approve' => 'approveBusiness',
             '/api/v1/admin/businesses/reject' => 'rejectBusiness',
             '/api/v1/admin/businesses/reopen' => 'reopenBusinessReview',
+            '/api/v1/admin/businesses/pan/verify' => 'verifyBusinessPan',
+            '/api/v1/admin/businesses/pan/reject' => 'rejectBusinessPan',
+            '/api/v1/admin/businesses/pan/requirement/save' => 'setBusinessPanRequirement',
             '/api/v1/admin/subscriptions/approve' => 'approveSubscription',
             '/api/v1/admin/subscriptions/reject' => 'rejectSubscription',
             '/api/v1/admin/subscriptions/payment-qr/upload-url' => 'generatePaymentQrUploadUrl',

@@ -39,6 +39,7 @@ import {
   WorkspaceSummaryItem,
 } from './components/workspace-summary-module/workspace-summary-module';
 import { PaymentQrSettingsModule } from './components/payment-qr-settings-module/payment-qr-settings-module';
+import { AdminPanComplianceComponent } from './components/admin-pan-compliance/admin-pan-compliance';
 import { PlatformCategoriesModule } from './components/platform-categories-module/platform-categories-module';
 import { PersonalAddressesModule } from './components/personal-addresses-module/personal-addresses-module';
 
@@ -108,6 +109,7 @@ const ACTION_PERMISSION_CODES: Record<string, string> = {
     ModerationHistoryModule,
     WorkspaceSummaryModule,
     PaymentQrSettingsModule,
+    AdminPanComplianceComponent,
     PlatformCategoriesModule,
     PersonalAddressesModule,
   ],

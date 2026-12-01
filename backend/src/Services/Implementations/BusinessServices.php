@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Implementations;
 
 use App\Dao\BusinessDao;
+use App\Dao\PanDao;
 use App\Dao\TenantDao;
 use App\Services\Interfaces\IAuthServices;
 use App\Services\Interfaces\IBusinessServices;
 use App\Utils\AwsS3Storage;
+use App\Utils\PanCrypto;
 use Psr\Log\LoggerInterface;
 use Throwable;
 use Yiisoft\Db\Connection\ConnectionInterface;
@@ -18,9 +20,11 @@ final readonly class BusinessServices implements IBusinessServices
     public function __construct(
         private ConnectionInterface $db,
         private BusinessDao $dao,
+        private PanDao $panDao,
         private TenantDao $tenantDao,
         private IAuthServices $authServices,
         private AwsS3Storage $s3Storage,
+        private PanCrypto $panCrypto,
         private LoggerInterface $logger,
     ) {}
 
@@ -60,6 +64,9 @@ final readonly class BusinessServices implements IBusinessServices
                     break;
                 case 'getOwnedStorefront':
                     $resArr = $this->getOwnedStorefront($actionData);
+                    break;
+                case 'getMyBusinessPan':
+                    $resArr = $this->getMyBusinessPan($actionData);
                     break;
                 default:
                     $resArr['msgArr'][] = 'Unsupported business read action.';
@@ -128,6 +135,12 @@ final readonly class BusinessServices implements IBusinessServices
                     break;
                 case 'generateBusinessMediaUploadUrl':
                     $resArr = $this->generateBusinessMediaUploadUrl($actionData);
+                    break;
+                case 'generatePanDocumentUploadUrl':
+                    $resArr = $this->generatePanDocumentUploadUrl($actionData);
+                    break;
+                case 'saveBusinessPan':
+                    $resArr = $this->saveBusinessPan($actionData);
                     break;
                 default:
                     $resArr['msgArr'][] = 'Unsupported business management action.';
@@ -434,6 +447,29 @@ final readonly class BusinessServices implements IBusinessServices
                 return $resArr;
             }
 
+            $panInput = $this->extractPanSubmissionPayload($actionData);
+            if ($operation === 'submit') {
+                if ($panInput['has_any']) {
+                    $panValidation = $this->validatePanInput($panInput, $userId, $tenantId);
+                    if ($panValidation['status'] !== 'SUCCESS') {
+                        return $panValidation;
+                    }
+                } elseif ($submittingDraft) {
+                    $existingPan = $this->panDao->getCurrentPanByTenant($this->db, $tenantId);
+                    if ($existingPan['status'] !== 'SUCCESS') {
+                        return $this->propagateFailure($existingPan, 'BusinessServices::manageBusinessApplication');
+                    }
+                    $panStatus = strtoupper((string) ($existingPan['data']['verification_status'] ?? ''));
+                    if ($existingPan['data'] === [] || !in_array($panStatus, ['PENDING', 'VERIFIED'], true)) {
+                        $resArr['msgArr'][] = 'PAN details and PAN card document are required before final business submission.';
+                        return $resArr;
+                    }
+                } else {
+                    $resArr['msgArr'][] = 'PAN ownership type, valid PAN number, and PAN card document are required before final business submission.';
+                    return $resArr;
+                }
+            }
+
             if ($operation !== 'submit' || $submittingDraft) {
                 $existing = $this->dao->getMyBusinessApplication($this->db, $userId, $tenantId);
                 if ($existing['status'] !== 'SUCCESS') {
@@ -461,6 +497,13 @@ final readonly class BusinessServices implements IBusinessServices
                     if ($update['status'] !== 'SUCCESS') {
                         $transaction->rollBack();
                         return $this->propagateFailure($update, 'BusinessServices::manageBusinessApplication');
+                    }
+                    if ($panInput['has_any']) {
+                        $panSave = $this->persistPanSubmission($tenantId, $userId, $panInput);
+                        if ($panSave['status'] !== 'SUCCESS') {
+                            $transaction->rollBack();
+                            return $panSave;
+                        }
                     }
                     $transaction->commit();
                     $resArr['status'] = 'SUCCESS';
@@ -516,6 +559,13 @@ final readonly class BusinessServices implements IBusinessServices
                 if ($storefront['status'] !== 'SUCCESS') {
                     $transaction->rollBack();
                     return $this->propagateFailure($storefront, 'BusinessServices::manageBusinessApplication');
+                }
+                if ($panInput['has_any']) {
+                    $panSave = $this->persistPanSubmission($newTenantId, $userId, $panInput);
+                    if ($panSave['status'] !== 'SUCCESS') {
+                        $transaction->rollBack();
+                        return $panSave;
+                    }
                 }
                 $transaction->commit();
                 $resArr['status'] = 'SUCCESS';
@@ -996,5 +1046,324 @@ final readonly class BusinessServices implements IBusinessServices
             $resArr['msgArr'][] = 'Unable to generate S3 upload URL for business media.';
             return $resArr;
         }
+    }
+
+    private function getMyBusinessPan(array $actionData): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $principal = $this->principal($actionData);
+        if ($principal['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($principal, 'BusinessServices::getMyBusinessPan');
+        }
+        $userId = (int) $principal['data']['user_id'];
+        $tenantId = $this->positiveInt($actionData['tenant_id'] ?? null);
+        if ($tenantId === null) {
+            $resArr['msgArr'][] = 'A valid tenant_id is required.';
+            return $resArr;
+        }
+        $access = $this->requireTenantPermission($userId, $tenantId, 'business.view', 'BusinessServices::getMyBusinessPan');
+        if ($access['status'] !== 'SUCCESS') {
+            $owned = $this->dao->getMyBusinessApplication($this->db, $userId, $tenantId);
+            if ($owned['status'] !== 'SUCCESS' || $owned['data'] === []) {
+                return $access;
+            }
+        }
+
+        $current = $this->panDao->getCurrentPanByTenant($this->db, $tenantId);
+        if ($current['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($current, 'BusinessServices::getMyBusinessPan');
+        }
+        $history = $this->panDao->listPanHistoryByTenant($this->db, $tenantId);
+        if ($history['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($history, 'BusinessServices::getMyBusinessPan');
+        }
+        $req = $this->panDao->getPanRequirementByTenant($this->db, $tenantId);
+        if ($req['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($req, 'BusinessServices::getMyBusinessPan');
+        }
+
+        $currentRow = $current['data'];
+        if ($currentRow !== [] && !empty($currentRow['s3_object_key'])) {
+            try {
+                $currentRow['document_download_url'] = $this->s3Storage->createDownloadUrl((string) $currentRow['s3_object_key']);
+            } catch (Throwable) {
+                $currentRow['document_download_url'] = null;
+            }
+            unset($currentRow['s3_object_key']);
+        }
+
+        $safeHistory = array_map(static function (array $row): array {
+            unset($row['s3_object_key'], $row['pan_number_encrypted'], $row['pan_fingerprint']);
+            return $row;
+        }, $history['data']);
+
+        $resArr['status'] = 'SUCCESS';
+        $resArr['data'] = [
+            'current' => $currentRow !== [] ? $currentRow : null,
+            'history' => $safeHistory,
+            'requirement' => $req['data'] !== [] ? $req['data'] : [
+                'tenant_id' => $tenantId,
+                'requirement_status' => 'NOT_REVIEWED',
+                'reason' => null,
+                'due_on' => null,
+                'requested_on' => null,
+            ],
+        ];
+        return $resArr;
+    }
+
+    private function generatePanDocumentUploadUrl(array $actionData): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $principal = $this->principal($actionData);
+        if ($principal['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($principal, 'BusinessServices::generatePanDocumentUploadUrl');
+        }
+        $userId = (int) $principal['data']['user_id'];
+        $tenantId = $this->positiveInt($actionData['tenant_id'] ?? 0) ?? 0;
+
+        if ($tenantId > 0) {
+            $access = $this->requireTenantPermission($userId, $tenantId, 'business.update', 'BusinessServices::generatePanDocumentUploadUrl');
+            if ($access['status'] !== 'SUCCESS') {
+                $owned = $this->dao->getMyBusinessApplication($this->db, $userId, $tenantId);
+                if ($owned['status'] !== 'SUCCESS' || $owned['data'] === []) {
+                    return $access;
+                }
+            }
+        }
+
+        $mimeType = strtolower(trim((string) ($actionData['mime_type'] ?? $actionData['content_type'] ?? '')));
+        $allowedMimes = [
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+            'application/pdf' => 'pdf',
+        ];
+        if (!isset($allowedMimes[$mimeType])) {
+            $resArr['msgArr'][] = 'Unsupported PAN document type. Allowed: JPG, PNG, WEBP, or PDF.';
+            return $resArr;
+        }
+
+        $fileSize = $this->positiveInt($actionData['file_size'] ?? 0);
+        $maxBytes = min(5 * 1024 * 1024, $this->s3Storage->getMaxUploadBytes());
+        if ($fileSize === null || $fileSize > $maxBytes) {
+            $resArr['msgArr'][] = 'PAN document must be between 1 byte and 5MB.';
+            return $resArr;
+        }
+
+        $ext = $allowedMimes[$mimeType];
+        $key = $tenantId > 0
+            ? sprintf('tenants/%d/pan/pan_card_%s.%s', $tenantId, bin2hex(random_bytes(16)), $ext)
+            : sprintf('tenants/staging/%d/pan/pan_card_%s.%s', $userId, bin2hex(random_bytes(16)), $ext);
+
+        try {
+            $upload = $this->s3Storage->createUploadUrl($key, $mimeType);
+            $resArr['status'] = 'SUCCESS';
+            $resArr['data'] = [
+                'upload_url' => $upload['url'],
+                'object_key' => $key,
+                'expires_in' => $upload['expires_in'],
+                'required_headers' => [
+                    'Content-Type' => $mimeType,
+                ],
+            ];
+            return $resArr;
+        } catch (Throwable $e) {
+            $this->logger->error('BusinessServices::generatePanDocumentUploadUrl failed.', ['exception' => $e]);
+            $resArr['status'] = 'EXCEPTION';
+            $resArr['msgArr'][] = 'Unable to generate private upload URL for PAN document.';
+            return $resArr;
+        }
+    }
+
+    private function saveBusinessPan(array $actionData): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $principal = $this->principal($actionData);
+        if ($principal['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($principal, 'BusinessServices::saveBusinessPan');
+        }
+        $userId = (int) $principal['data']['user_id'];
+        $tenantId = $this->positiveInt($actionData['tenant_id'] ?? null);
+        if ($tenantId === null) {
+            $resArr['msgArr'][] = 'A valid tenant_id is required.';
+            return $resArr;
+        }
+        $access = $this->requireTenantPermission($userId, $tenantId, 'business.update', 'BusinessServices::saveBusinessPan');
+        if ($access['status'] !== 'SUCCESS') {
+            $owned = $this->dao->getMyBusinessApplication($this->db, $userId, $tenantId);
+            if ($owned['status'] !== 'SUCCESS' || $owned['data'] === []) {
+                return $access;
+            }
+        }
+
+        $panInput = $this->extractPanSubmissionPayload($actionData);
+        $validation = $this->validatePanInput($panInput, $userId, $tenantId);
+        if ($validation['status'] !== 'SUCCESS') {
+            return $validation;
+        }
+
+        $transaction = $this->db->beginTransaction();
+        try {
+            $saved = $this->persistPanSubmission($tenantId, $userId, $panInput);
+            if ($saved['status'] !== 'SUCCESS') {
+                $transaction->rollBack();
+                return $saved;
+            }
+            $transaction->commit();
+            return $saved;
+        } catch (Throwable $exception) {
+            if ($transaction->isActive()) {
+                $transaction->rollBack();
+            }
+            $this->logger->error('BusinessServices::saveBusinessPan failed.', ['exception' => $exception]);
+            $resArr['status'] = 'EXCEPTION';
+            $resArr['msgArr'][] = 'Unable to save PAN submission.';
+            return $resArr;
+        }
+    }
+
+    private function extractPanSubmissionPayload(array $actionData): array
+    {
+        $ownerType = strtoupper(trim((string) ($actionData['pan_owner_type'] ?? '')));
+        $panNumber = PanCrypto::normalize((string) ($actionData['pan_number'] ?? ''));
+        $holderName = $this->optionalText($actionData['pan_holder_name'] ?? '', 180) ?? '';
+        $objectKey = trim((string) ($actionData['s3_object_key'] ?? $actionData['pan_document_key'] ?? ''));
+        $fileName = $this->optionalText($actionData['original_file_name'] ?? $actionData['pan_document_name'] ?? '', 255) ?? 'pan-document';
+        $mimeType = strtolower(trim((string) ($actionData['mime_type'] ?? $actionData['pan_document_mime'] ?? '')));
+        $fileSize = $this->positiveInt($actionData['file_size'] ?? $actionData['pan_document_size'] ?? 0) ?? 0;
+
+        $hasAny = $ownerType !== '' || $panNumber !== '' || $holderName !== '' || $objectKey !== '';
+
+        return [
+            'has_any' => $hasAny,
+            'pan_owner_type' => $ownerType,
+            'pan_number' => $panNumber,
+            'pan_holder_name' => $ownerType === 'INDIVIDUAL' ? $holderName : null,
+            's3_object_key' => $objectKey,
+            'original_file_name' => $fileName,
+            'mime_type' => $mimeType,
+            'file_size' => $fileSize,
+        ];
+    }
+
+    private function validatePanInput(array $panInput, int $userId, int $tenantId): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $ownerType = $panInput['pan_owner_type'];
+        if (!in_array($ownerType, ['BUSINESS', 'INDIVIDUAL'], true)) {
+            $resArr['msgArr'][] = 'pan_owner_type must be either BUSINESS or INDIVIDUAL.';
+            return $resArr;
+        }
+        if (!PanCrypto::isValidFormat($panInput['pan_number'])) {
+            $resArr['msgArr'][] = 'pan_number must match the valid 10-character PAN format (e.g. ABCDE1234F).';
+            return $resArr;
+        }
+        if ($ownerType === 'INDIVIDUAL' && ($panInput['pan_holder_name'] === null || trim($panInput['pan_holder_name']) === '')) {
+            $resArr['msgArr'][] = 'pan_holder_name is required when PAN ownership type is INDIVIDUAL.';
+            return $resArr;
+        }
+        $key = $panInput['s3_object_key'];
+        $validPrefix = ($tenantId > 0 && str_starts_with($key, 'tenants/' . $tenantId . '/pan/'))
+            || str_starts_with($key, 'tenants/staging/' . $userId . '/pan/');
+        if ($key === '' || !$validPrefix) {
+            $resArr['msgArr'][] = 'A valid private PAN document upload key is required.';
+            return $resArr;
+        }
+        $allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+        if (!in_array($panInput['mime_type'], $allowedMimes, true)) {
+            $resArr['msgArr'][] = 'PAN document mime_type must be JPG, PNG, WEBP, or PDF.';
+            return $resArr;
+        }
+
+        try {
+            $head = $this->s3Storage->headObject($key);
+            $actualBytes = (int) ($head['ContentLength'] ?? 0);
+            $maxBytes = min(5 * 1024 * 1024, $this->s3Storage->getMaxUploadBytes());
+            if ($actualBytes < 1 || $actualBytes > $maxBytes) {
+                $resArr['msgArr'][] = 'Uploaded PAN document size is invalid or exceeds 5MB.';
+                return $resArr;
+            }
+            $prefix = $this->s3Storage->getObjectPrefix($key, 16);
+            if (!$this->isValidPanMagicBytes($prefix, $panInput['mime_type'])) {
+                $resArr['msgArr'][] = 'Uploaded PAN document content does not match its declared file type.';
+                return $resArr;
+            }
+        } catch (Throwable) {
+            $resArr['msgArr'][] = 'Uploaded PAN document could not be verified in secure storage.';
+            return $resArr;
+        }
+
+        $resArr['status'] = 'SUCCESS';
+        return $resArr;
+    }
+
+    private function isValidPanMagicBytes(string $bytes, string $mimeType): bool
+    {
+        return match ($mimeType) {
+            'image/jpeg' => str_starts_with($bytes, "\xFF\xD8\xFF"),
+            'image/png' => str_starts_with($bytes, "\x89PNG\r\n\x1A\n"),
+            'image/webp' => strlen($bytes) >= 12 && substr($bytes, 0, 4) === 'RIFF' && substr($bytes, 8, 4) === 'WEBP',
+            'application/pdf' => str_starts_with($bytes, '%PDF-'),
+            default => false,
+        };
+    }
+
+    private function persistPanSubmission(int $tenantId, int $userId, array $panInput): array
+    {
+        $encrypted = $this->panCrypto->encrypt($panInput['pan_number']);
+        $fingerprint = $this->panCrypto->fingerprint($panInput['pan_number']);
+        $masked = PanCrypto::mask($panInput['pan_number']);
+
+        $markPrev = $this->panDao->markPreviousPanNotCurrent($this->db, $tenantId, $userId);
+        if ($markPrev['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($markPrev, 'BusinessServices::persistPanSubmission');
+        }
+        $markPrevDocs = $this->panDao->markPreviousPanDocsNotCurrent($this->db, $tenantId, $userId);
+        if ($markPrevDocs['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($markPrevDocs, 'BusinessServices::persistPanSubmission');
+        }
+
+        $inserted = $this->panDao->insertPanIdentifier(
+            $this->db,
+            $tenantId,
+            $panInput['pan_owner_type'],
+            $encrypted,
+            $fingerprint,
+            $masked,
+            $panInput['pan_holder_name'],
+            $userId,
+        );
+        if ($inserted['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($inserted, 'BusinessServices::persistPanSubmission');
+        }
+        $taxIdentifierId = (int) $inserted['data']['id'];
+
+        $doc = $this->panDao->insertPanDocument(
+            $this->db,
+            $tenantId,
+            $taxIdentifierId,
+            $panInput['s3_object_key'],
+            $panInput['original_file_name'],
+            $panInput['mime_type'],
+            $panInput['file_size'],
+            $userId,
+        );
+        if ($doc['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($doc, 'BusinessServices::persistPanSubmission');
+        }
+
+        return [
+            'status' => 'SUCCESS',
+            'msgArr' => [],
+            'data' => [
+                'id' => $taxIdentifierId,
+                'tenant_id' => $tenantId,
+                'pan_owner_type' => $panInput['pan_owner_type'],
+                'pan_masked' => $masked,
+                'pan_holder_name' => $panInput['pan_holder_name'],
+                'verification_status' => 'PENDING',
+            ],
+        ];
     }
 }

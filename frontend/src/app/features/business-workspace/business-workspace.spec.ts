@@ -8,6 +8,7 @@ import {
   BusinessApplication,
   BusinessRegistrationApiService,
 } from '../../core/business/business-registration-api.service';
+import { PanComplianceApiService } from '../../core/pan/pan-compliance-api.service';
 import { WorkspaceContextService } from '../../core/workspace/workspace-context.service';
 
 describe('BusinessWorkspace', () => {
@@ -72,6 +73,22 @@ describe('BusinessWorkspace', () => {
       providers: [
         { provide: AuthService, useValue: mockAuth },
         { provide: BusinessRegistrationApiService, useValue: mockApi },
+        {
+          provide: PanComplianceApiService,
+          useValue: {
+            getMyBusinessPan: vi.fn().mockResolvedValue({
+              current: null,
+              history: [],
+              requirement: {
+                tenant_id: 201,
+                requirement_status: 'NOT_REVIEWED',
+                reason: null,
+                due_on: null,
+                requested_on: null,
+              },
+            }),
+          },
+        },
         { provide: WorkspaceContextService, useValue: mockWorkspace },
         { provide: Router, useValue: mockRouter },
       ],

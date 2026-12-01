@@ -47,6 +47,7 @@ final class BusinessController
             '/api/v1/business/verification/get' => 'getBusinessVerification',
             '/api/v1/business/storefront/get' => 'getMyStorefront',
             '/api/v1/business/storefront/owner/get' => 'getOwnedStorefront',
+            '/api/v1/business/pan/get' => 'getMyBusinessPan',
         ];
         $manageActions = [
             '/api/v1/business/application/submit' => 'submitBusinessApplication',
@@ -61,6 +62,8 @@ final class BusinessController
             '/api/v1/business/storefront/unpublish' => 'unpublishMyStorefront',
             '/api/v1/business/storefront/owner/unpublish' => 'unpublishOwnedStorefront',
             '/api/v1/business/media/upload-url' => 'generateBusinessMediaUploadUrl',
+            '/api/v1/business/pan/upload-url' => 'generatePanDocumentUploadUrl',
+            '/api/v1/business/pan/save' => 'saveBusinessPan',
         ];
         $action = $manage ? ($manageActions[$path] ?? '') : ($getActions[$path] ?? '');
         if ($action === '') {

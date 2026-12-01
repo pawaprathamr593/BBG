@@ -153,6 +153,9 @@
     @if (section() === 'moderation' && moderationHistoryItems().length) {
       <app-moderation-history-module [items]="moderationHistoryItems()" />
     }
+    @if (section() === 'business-approval' && can('business.view')) {
+      <app-admin-pan-compliance [canApprove]="can('business.approve')" />
+    }
     @if (
       !(
         (section() === 'customers' || section() === 'profile' || section() === 'account') &&

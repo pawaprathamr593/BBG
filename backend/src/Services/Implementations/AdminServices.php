@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Services\Implementations;
 
 use App\Dao\AdminDao;
+use App\Dao\PanDao;
 use App\Services\Interfaces\IAdminServices;
 use App\Services\Interfaces\IAuthServices;
 use App\Utils\AwsS3Storage;
+use App\Utils\PanCrypto;
 use DateTimeImmutable;
 use DateTimeZone;
 use Psr\Log\LoggerInterface;
@@ -19,8 +21,10 @@ final readonly class AdminServices implements IAdminServices
     public function __construct(
         private ConnectionInterface $db,
         private AdminDao $dao,
+        private PanDao $panDao,
         private IAuthServices $authServices,
         private AwsS3Storage $s3Storage,
+        private PanCrypto $panCrypto,
         private LoggerInterface $logger,
     ) {}
 
@@ -86,6 +90,12 @@ final readonly class AdminServices implements IAdminServices
                     break;
                 case 'listAdminPlans':
                     $resArr = $this->listAdminPlans($actionData);
+                    break;
+                case 'listAdminPanQueue':
+                    $resArr = $this->listAdminPanQueue($actionData);
+                    break;
+                case 'getAdminPanDetail':
+                    $resArr = $this->getAdminPanDetail($actionData);
                     break;
                 default:
                     $resArr['msgArr'][] = 'Unsupported administration read action.';
@@ -159,6 +169,15 @@ final readonly class AdminServices implements IAdminServices
                     break;
                 case 'updateAdminPlan':
                     $resArr = $this->updateAdminPlan($actionData);
+                    break;
+                case 'verifyBusinessPan':
+                    $resArr = $this->decideBusinessPan($actionData, 'VERIFIED');
+                    break;
+                case 'rejectBusinessPan':
+                    $resArr = $this->decideBusinessPan($actionData, 'REJECTED');
+                    break;
+                case 'setBusinessPanRequirement':
+                    $resArr = $this->setBusinessPanRequirement($actionData);
                     break;
                 default:
                     $resArr['msgArr'][] = 'Unsupported administration management action.';
@@ -1194,5 +1213,220 @@ final readonly class AdminServices implements IAdminServices
             $downstream['data'] = [];
         }
         return $downstream;
+    }
+
+    private function listAdminPanQueue(array $actionData): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $context = $this->platformContext($actionData, 'business.view');
+        if ($context['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($context, 'AdminServices::listAdminPanQueue');
+        }
+        $verificationStatus = strtoupper(trim((string) ($actionData['verification_status'] ?? 'ALL')));
+        $requirementStatus = strtoupper(trim((string) ($actionData['requirement_status'] ?? 'ALL')));
+        $search = $this->nullableText($actionData['search'] ?? null, 120);
+        $page = $this->positiveInt($actionData['page'] ?? 1) ?? 1;
+        $pageSize = min(100, $this->positiveInt($actionData['page_size'] ?? 25) ?? 25);
+
+        $rows = $this->panDao->listPanQueue(
+            $this->db,
+            $verificationStatus,
+            $requirementStatus,
+            $search,
+            $pageSize,
+            ($page - 1) * $pageSize,
+        );
+        if ($rows['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($rows, 'AdminServices::listAdminPanQueue');
+        }
+
+        $resArr['status'] = 'SUCCESS';
+        $resArr['data'] = [
+            'items' => $rows['data'],
+            'pagination' => [
+                'page' => $page,
+                'page_size' => $pageSize,
+                'count' => count($rows['data']),
+            ],
+        ];
+        return $resArr;
+    }
+
+    private function getAdminPanDetail(array $actionData): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $context = $this->platformContext($actionData, 'business.view');
+        if ($context['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($context, 'AdminServices::getAdminPanDetail');
+        }
+        $tenantId = $this->positiveInt($actionData['tenant_id'] ?? null);
+        if ($tenantId === null) {
+            $resArr['msgArr'][] = 'A valid tenant_id is required.';
+            return $resArr;
+        }
+
+        $current = $this->panDao->getCurrentPanByTenant($this->db, $tenantId);
+        if ($current['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($current, 'AdminServices::getAdminPanDetail');
+        }
+        $history = $this->panDao->listPanHistoryByTenant($this->db, $tenantId);
+        if ($history['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($history, 'AdminServices::getAdminPanDetail');
+        }
+        $req = $this->panDao->getPanRequirementByTenant($this->db, $tenantId);
+        if ($req['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($req, 'AdminServices::getAdminPanDetail');
+        }
+
+        $currentRow = $current['data'];
+        if ($currentRow !== [] && !empty($currentRow['s3_object_key'])) {
+            try {
+                $currentRow['document_download_url'] = $this->s3Storage->createDownloadUrl((string) $currentRow['s3_object_key']);
+            } catch (Throwable) {
+                $currentRow['document_download_url'] = null;
+            }
+            unset($currentRow['s3_object_key']);
+        }
+
+        $includeFullPan = filter_var($actionData['include_full_pan'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        if ($includeFullPan && $currentRow !== [] && !empty($currentRow['id'])) {
+            $approveContext = $this->platformContext($actionData, 'business.approve');
+            if ($approveContext['status'] !== 'SUCCESS') {
+                return $this->propagateFailure($approveContext, 'AdminServices::getAdminPanDetail');
+            }
+            $fullRow = $this->panDao->getPanById($this->db, (int) $currentRow['id']);
+            if ($fullRow['status'] === 'SUCCESS' && !empty($fullRow['data']['pan_number_encrypted'])) {
+                try {
+                    $currentRow['pan_full'] = $this->panCrypto->decrypt((string) $fullRow['data']['pan_number_encrypted']);
+                } catch (Throwable) {
+                    $resArr['msgArr'][] = 'Unable to decrypt PAN record with the configured key.';
+                    return $resArr;
+                }
+            }
+        }
+
+        $safeHistory = array_map(static function (array $row): array {
+            unset($row['s3_object_key'], $row['pan_number_encrypted'], $row['pan_fingerprint']);
+            return $row;
+        }, $history['data']);
+
+        $resArr['status'] = 'SUCCESS';
+        $resArr['data'] = [
+            'current' => $currentRow !== [] ? $currentRow : null,
+            'history' => $safeHistory,
+            'requirement' => $req['data'] !== [] ? $req['data'] : [
+                'tenant_id' => $tenantId,
+                'requirement_status' => 'NOT_REVIEWED',
+                'reason' => null,
+                'due_on' => null,
+                'requested_on' => null,
+            ],
+        ];
+        return $resArr;
+    }
+
+    private function decideBusinessPan(array $actionData, string $decision): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $context = $this->platformContext($actionData, 'business.approve');
+        if ($context['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($context, 'AdminServices::decideBusinessPan');
+        }
+        $adminUserId = (int) $context['data']['user_id'];
+        $panId = $this->positiveInt($actionData['pan_id'] ?? null);
+        if ($panId === null) {
+            $resArr['msgArr'][] = 'A valid pan_id is required.';
+            return $resArr;
+        }
+        $reason = $this->nullableText($actionData['reason'] ?? $actionData['rejection_reason'] ?? null, 1000);
+        if ($decision === 'REJECTED' && $reason === null) {
+            $resArr['msgArr'][] = 'A rejection reason is required when rejecting PAN.';
+            return $resArr;
+        }
+
+        $panRow = $this->panDao->getPanById($this->db, $panId);
+        if ($panRow['status'] !== 'SUCCESS' || $panRow['data'] === []) {
+            $resArr['msgArr'][] = 'PAN submission record not found.';
+            return $resArr;
+        }
+        if (strtoupper((string) ($panRow['data']['verification_status'] ?? '')) !== 'PENDING') {
+            $resArr['msgArr'][] = 'Only PENDING PAN submissions can be verified or rejected.';
+            return $resArr;
+        }
+
+        $update = $this->panDao->updatePanVerification(
+            $this->db,
+            $panId,
+            $decision,
+            $adminUserId,
+            $decision === 'REJECTED' ? $reason : null,
+        );
+        if ($update['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($update, 'AdminServices::decideBusinessPan');
+        }
+
+        $resArr['status'] = 'SUCCESS';
+        $resArr['data'] = [
+            'pan_id' => $panId,
+            'tenant_id' => (int) $panRow['data']['tenant_id'],
+            'verification_status' => $decision,
+            'rejection_reason' => $decision === 'REJECTED' ? $reason : null,
+        ];
+        return $resArr;
+    }
+
+    private function setBusinessPanRequirement(array $actionData): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $context = $this->platformContext($actionData, 'business.approve');
+        if ($context['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($context, 'AdminServices::setBusinessPanRequirement');
+        }
+        $adminUserId = (int) $context['data']['user_id'];
+        $tenantId = $this->positiveInt($actionData['tenant_id'] ?? null);
+        if ($tenantId === null) {
+            $resArr['msgArr'][] = 'A valid tenant_id is required.';
+            return $resArr;
+        }
+        $requirementStatus = strtoupper(trim((string) ($actionData['requirement_status'] ?? '')));
+        if (!in_array($requirementStatus, ['REQUIRED', 'NOT_REQUIRED'], true)) {
+            $resArr['msgArr'][] = 'requirement_status must be REQUIRED or NOT_REQUIRED.';
+            return $resArr;
+        }
+        $reason = $this->nullableText($actionData['reason'] ?? null, 1000);
+        $dueOn = $this->nullableText($actionData['due_on'] ?? null, 20);
+        if ($requirementStatus === 'REQUIRED') {
+            if ($reason === null) {
+                $resArr['msgArr'][] = 'A reason is required when requiring PAN from an existing business.';
+                return $resArr;
+            }
+            if ($dueOn === null || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $dueOn)) {
+                $resArr['msgArr'][] = 'A valid due_on date (YYYY-MM-DD) is required when requiring PAN.';
+                return $resArr;
+            }
+        } else {
+            $dueOn = null;
+        }
+
+        $saved = $this->panDao->upsertPanRequirement(
+            $this->db,
+            $tenantId,
+            $requirementStatus,
+            $reason,
+            $dueOn,
+            $adminUserId,
+        );
+        if ($saved['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($saved, 'AdminServices::setBusinessPanRequirement');
+        }
+
+        $resArr['status'] = 'SUCCESS';
+        $resArr['data'] = [
+            'tenant_id' => $tenantId,
+            'requirement_status' => $requirementStatus,
+            'reason' => $reason,
+            'due_on' => $dueOn,
+        ];
+        return $resArr;
     }
 }

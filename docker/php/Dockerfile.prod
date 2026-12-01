@@ -1,0 +1,72 @@
+# Stage 1: Install production Composer dependencies
+FROM composer:2.8 AS vendor
+
+WORKDIR /app
+COPY backend/composer.json backend/composer.lock ./
+RUN composer install \
+    --no-dev \
+    --no-interaction \
+    --no-progress \
+    --prefer-dist \
+    --optimize-autoloader \
+    --no-scripts
+
+# Stage 2: Production PHP 8.4-FPM runtime
+FROM php:8.4-fpm-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libicu-dev \
+    libpng-dev \
+    libjpeg62-turbo-dev \
+    libwebp-dev \
+    libzip-dev \
+    libonig-dev \
+    libfcgi-bin \
+    && docker-php-ext-configure gd --with-jpeg --with-webp \
+    && docker-php-ext-install -j"$(nproc)" \
+        pdo_mysql \
+        mbstring \
+        intl \
+        gd \
+        zip \
+        bcmath \
+        opcache \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# Production PHP & OPcache hardening
+RUN { \
+    echo "expose_php = Off"; \
+    echo "display_errors = Off"; \
+    echo "display_startup_errors = Off"; \
+    echo "log_errors = On"; \
+    echo "error_log = /proc/self/fd/2"; \
+    echo "memory_limit = 256M"; \
+    echo "max_execution_time = 30"; \
+    echo "upload_max_filesize = 16M"; \
+    echo "post_max_size = 20M"; \
+    echo "date.timezone = Asia/Kolkata"; \
+    echo "opcache.enable = 1"; \
+    echo "opcache.validate_timestamps = 0"; \
+    echo "opcache.max_accelerated_files = 10000"; \
+    echo "opcache.memory_consumption = 128"; \
+    echo "opcache.interned_strings_buffer = 16"; \
+} > /usr/local/etc/php/conf.d/99-bbg-production.ini
+
+WORKDIR /var/www/html
+
+COPY --chown=www-data:www-data backend/ /var/www/html/
+COPY --from=vendor --chown=www-data:www-data /app/vendor /var/www/html/vendor
+
+RUN mkdir -p /var/www/html/runtime/logs /var/www/html/runtime/cache \
+    && chown -R www-data:www-data /var/www/html/runtime \
+    && chmod -R 775 /var/www/html/runtime
+
+USER www-data
+
+EXPOSE 9000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD SCRIPT_NAME=/ping SCRIPT_FILENAME=/ping REQUEST_METHOD=GET cgi-fcgi -bind -connect 127.0.0.1:9000 || exit 1
+
+CMD ["php-fpm", "-F"]

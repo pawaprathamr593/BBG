@@ -110,6 +110,55 @@
               </span>
             </div>
 
+            @if (panStatusFor(business.tenant_id); as panState) {
+              <div class="pan-workspace-strip">
+                <div class="pan-strip-info">
+                  <strong>PAN Compliance:</strong>
+                  @if (panState.current; as currentPan) {
+                    <span>{{ currentPan.pan_masked }} ({{ currentPan.pan_owner_type }})</span>
+                    <span class="pan-status-pill" [attr.data-status]="currentPan.verification_status">
+                      {{ currentPan.verification_status }}
+                    </span>
+                    @if (currentPan.verification_status === 'REJECTED' && currentPan.rejection_reason) {
+                      <span class="pan-reject-note">— {{ currentPan.rejection_reason }}</span>
+                    }
+                  } @else {
+                    <span class="pan-status-pill" [attr.data-status]="panState.requirement.requirement_status">
+                      {{
+                        panState.requirement.requirement_status === 'REQUIRED'
+                          ? 'PAN REQUIRED'
+                          : panState.requirement.requirement_status === 'NOT_REQUIRED'
+                            ? 'NOT REQUIRED'
+                            : 'NOT SUBMITTED'
+                      }}
+                    </span>
+                  }
+                  @if (panState.requirement.requirement_status === 'REQUIRED' && panState.requirement.due_on) {
+                    <span class="pan-due-note">Due by {{ panState.requirement.due_on }}</span>
+                  }
+                </div>
+                @if (
+                  !panState.current ||
+                  panState.current.verification_status === 'REJECTED' ||
+                  panState.requirement.requirement_status === 'REQUIRED'
+                ) {
+                  <button
+                    type="button"
+                    class="market-button secondary-market-button btn-pan-action"
+                    (click)="openPanModal(business.tenant_id)"
+                  >
+                    {{
+                      panState.current?.verification_status === 'REJECTED'
+                        ? 'Correct & Resubmit PAN'
+                        : panState.current
+                          ? 'Update PAN'
+                          : 'Submit PAN'
+                    }}
+                  </button>
+                }
+              </div>
+            }
+
             @if (business.approval_status === 'APPROVED') {
               @if (gracePeriodFor(business.tenant_id); as grace) {
                 <div class="workspace-grace-banner" role="alert">
@@ -309,6 +358,85 @@
           (click)="visitMarketplace()"
         >
           Explore marketplace ↗
+        </button>
+      </div>
+    </section>
+  }
+
+  @if (panModalTenantId() !== null) {
+    <div class="pan-modal-backdrop" (click)="closePanModal()" role="presentation"></div>
+    <section class="pan-modal-card" role="dialog" aria-modal="true" aria-labelledby="pan-modal-title">
+      <div class="pan-modal-head">
+        <h2 id="pan-modal-title">Submit / Update Business PAN</h2>
+        <button type="button" class="btn-error-close" (click)="closePanModal()" aria-label="Close">✕</button>
+      </div>
+      @if (panModalError()) {
+        <div class="action-error-banner" role="alert">
+          <span class="error-msg">⚠️ {{ panModalError() }}</span>
+        </div>
+      }
+      <div class="pan-modal-fields">
+        <div class="pan-owner-toggle" role="radiogroup" aria-label="PAN ownership type">
+          <button
+            type="button"
+            class="pan-owner-btn"
+            [class.active]="panOwnerType() === 'BUSINESS'"
+            (click)="onPanOwnerTypeChange('BUSINESS')"
+          >
+            Business PAN
+          </button>
+          <button
+            type="button"
+            class="pan-owner-btn"
+            [class.active]="panOwnerType() === 'INDIVIDUAL'"
+            (click)="onPanOwnerTypeChange('INDIVIDUAL')"
+          >
+            Individual PAN
+          </button>
+        </div>
+        <label class="pan-modal-label">
+          <span>PAN Number *</span>
+          <input
+            type="text"
+            maxlength="10"
+            [value]="panNumber()"
+            (input)="onPanNumberInput($any($event.target).value)"
+            placeholder="ABCDE1234F"
+            autocomplete="off"
+          />
+        </label>
+        @if (panOwnerType() === 'INDIVIDUAL') {
+          <label class="pan-modal-label">
+            <span>PAN Holder Name *</span>
+            <input
+              type="text"
+              maxlength="180"
+              [value]="panHolderName()"
+              (input)="panHolderName.set($any($event.target).value)"
+              placeholder="Full name as printed on PAN card"
+            />
+          </label>
+        }
+        <label class="pan-modal-label">
+          <span>PAN Card Document (JPG, PNG, WEBP, PDF, max 5MB) *</span>
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp,application/pdf"
+            (change)="onPanFileSelected($event)"
+          />
+        </label>
+      </div>
+      <div class="pan-modal-actions">
+        <button type="button" class="market-button secondary-market-button" (click)="closePanModal()">
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="market-button"
+          [disabled]="panModalBusy()"
+          (click)="submitPanUpdate()"
+        >
+          {{ panModalBusy() ? 'Submitting…' : 'Submit PAN for Verification' }}
         </button>
       </div>
     </section>
