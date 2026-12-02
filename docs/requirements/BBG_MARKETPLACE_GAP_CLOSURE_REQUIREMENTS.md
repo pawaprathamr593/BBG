@@ -25,10 +25,9 @@ Read these before planning or editing:
 3. frontend_architecture.md (use its actual repository path).
 4. BBG_Database_Design_Final_v2.0.md (use its actual repository path).
 5. frontend/CODING_STANDARDS.md.
-6. .agents/skills/modify/SKILL.md, Rules.md, resources/Architecture.md and relevant examples.
-7. .agents/skills/new-dev/SKILL.md, Rules.md, resources/Architecture.md and relevant examples.
-8. .agents/skills/db-design/SKILL.md.
-9. Existing BBG-specific agent rules and workflows, if present.
+6. .agents/BBG_AGENT_SKILLS.md — current repository's consolidated and authoritative BBG agent operating rules.
+7. The supplied .agents.zip contains detailed modify, new-dev and db-design skill references. Use them only if those files are present in the working tree or have been explicitly added to the project; do not assume those directories exist on the target branch.
+8. Existing BBG-specific agent rules/workflows, if present.
 
 Precedence: latest explicit owner decision → current repository/API/live-schema behaviour for modifications → approved BBG requirements → BBG architecture and coding/database standards → transferable workflow guidance → general convention. If sources conflict, report the conflict and ask; do not silently reconcile it.
 
@@ -391,9 +390,9 @@ Deny by default. Server-side authorization is mandatory. Separate public and pri
 1. Confirm repo root, branch, HEAD and working tree using git status --short, git branch --show-current and git rev-parse HEAD.
 2. Preserve all local modifications. Never stash, reset, checkout, clean, commit or push.
 3. Read Section 2 source files and relevant BBG skills.
-4. For new capability, load .agents/skills/new-dev/SKILL.md and linked rules/resources/examples.
-5. For changes to existing behaviour/bug fixes, load .agents/skills/modify/SKILL.md and linked rules/resources/examples before editing.
-6. For DB changes, load .agents/skills/db-design/SKILL.md before schema design.
+4. Read .agents/BBG_AGENT_SKILLS.md first; it is the current branch's consolidated BBG skill and operating-rule source.
+5. If the detailed .agents/skills/new-dev, modify or db-design skill files are present in the working tree, load the applicable SKILL.md plus linked rules/resources/examples. If absent, follow the corresponding workflow in .agents/BBG_AGENT_SKILLS.md; do not invent a path or claim the detailed skill was loaded.
+6. For DB changes, follow the Database Design workflow in .agents/BBG_AGENT_SKILLS.md and inspect any available detailed db-design skill before schema design.
 7. Inspect actual Angular routes/components/services/stores/permissions, Yii routes/controllers/DTOs/versioned services/core services/DAOs, migrations, live schema and tests.
 8. Search for existing WhatsAppService, enquiry endpoints, CONTENT_VIEWS, engagement view endpoint/call sites, COMMENTS, CONTENT_LIKES, moderation, dashboards, StorefrontSeoService, notification infrastructure and S3 media resolution.
 9. Classify each gap: implemented / partial / missing / broken / blocked / not verifiable.
