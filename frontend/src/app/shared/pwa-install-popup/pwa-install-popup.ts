@@ -87,10 +87,11 @@ import { PwaInstallService } from '../../core/pwa/pwa-install.service';
     }
     .install-popup-backdrop {
       position: fixed;
-      inset: 0;
+      inset: var(--bbg-header-height, 56px) 0 0 0;
       z-index: 1100;
-      background: transparent;
+      background: var(--bbg-surface-overlay, rgba(0, 0, 0, 0.35));
       pointer-events: auto;
+      animation: bbg-backdrop-fade 0.18s ease-out;
     }
     .install-popup {
       position: absolute;
@@ -119,8 +120,9 @@ import { PwaInstallService } from '../../core/pwa/pwa-install.service';
     }
     .install-popup[data-has-anchor='false'] {
       position: fixed;
-      top: 50%;
+      top: calc(var(--bbg-header-height, 56px) + (100dvh - var(--bbg-header-height, 56px)) / 2);
       left: 50%;
+      max-height: calc(100dvh - var(--bbg-header-height, 56px) - 24px);
       transform: translate(-50%, -50%);
       animation: install-popup-centered 0.16s ease-out;
     }
@@ -170,17 +172,15 @@ import { PwaInstallService } from '../../core/pwa/pwa-install.service';
       box-sizing: border-box;
       padding: 24px 20px 20px;
       border-radius: var(--bbg-radius-xl, 16px);
-      background: rgba(255, 255, 255, 0.96);
-      backdrop-filter: var(--bbg-glass-blur-sm);
-      -webkit-backdrop-filter: var(--bbg-glass-blur-sm);
-      border: 1px solid var(--bbg-glass-border, var(--border, #e3e8e4));
-      box-shadow: var(--bbg-glass-shadow), var(--bbg-glass-highlight);
+      background: var(--bbg-surface-card, #ffffff);
+      border: 1px solid var(--bbg-border-default, var(--border, #e3e8e4));
+      box-shadow: var(--bbg-shadow-lg);
       color: var(--bbg-text-primary, var(--text-primary, #171d19));
       text-align: center;
     }
     :host-context(html[data-theme='dark']) .install-popup-card,
     :host-context(body.dark-theme) .install-popup-card {
-      background: rgba(18, 32, 24, 0.96);
+      background: var(--bbg-surface-card, #122018);
     }
     .install-mark {
       display: grid;

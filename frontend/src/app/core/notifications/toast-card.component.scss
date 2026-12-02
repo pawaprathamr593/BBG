@@ -1,0 +1,271 @@
+:host {
+  display: block;
+  pointer-events: auto;
+}
+
+.bbg-toast {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--bbg-radius-xl, 16px);
+  border: 1px solid var(--bbg-toast-border);
+  background: var(--bbg-toast-bg);
+  color: var(--bbg-toast-text);
+  box-shadow: var(--bbg-toast-shadow);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  animation: bbg-toast-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transition:
+    transform 180ms ease,
+    opacity 180ms ease;
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .bbg-toast {
+    background: var(--bbg-toast-fallback-bg);
+  }
+}
+
+.bbg-toast--leaving {
+  animation: bbg-toast-leave 180ms ease forwards;
+  pointer-events: none;
+}
+
+.bbg-toast--success {
+  --bbg-toast-bg: var(--bbg-toast-success-bg);
+  --bbg-toast-fallback-bg: var(--bbg-toast-success-fallback);
+  --bbg-toast-border: var(--bbg-toast-success-border);
+  --bbg-toast-accent: var(--bbg-toast-success-accent);
+}
+
+.bbg-toast--error {
+  --bbg-toast-bg: var(--bbg-toast-error-bg);
+  --bbg-toast-fallback-bg: var(--bbg-toast-error-fallback);
+  --bbg-toast-border: var(--bbg-toast-error-border);
+  --bbg-toast-accent: var(--bbg-toast-error-accent);
+}
+
+.bbg-toast--warning {
+  --bbg-toast-bg: var(--bbg-toast-warning-bg);
+  --bbg-toast-fallback-bg: var(--bbg-toast-warning-fallback);
+  --bbg-toast-border: var(--bbg-toast-warning-border);
+  --bbg-toast-accent: var(--bbg-toast-warning-accent);
+}
+
+.bbg-toast--info {
+  --bbg-toast-bg: var(--bbg-toast-info-bg);
+  --bbg-toast-fallback-bg: var(--bbg-toast-info-fallback);
+  --bbg-toast-border: var(--bbg-toast-info-border);
+  --bbg-toast-accent: var(--bbg-toast-info-accent);
+}
+
+.bbg-toast__accent {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3.5px;
+  background: var(--bbg-toast-accent);
+  box-shadow: 0 0 12px var(--bbg-toast-accent);
+}
+
+.bbg-toast__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 10px 10px 14px;
+}
+
+.bbg-toast--collapsed .bbg-toast__row {
+  align-items: center;
+  padding: 8px 10px 8px 14px;
+}
+
+.bbg-toast__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  color: var(--bbg-toast-accent);
+  margin-top: 1px;
+}
+
+.bbg-toast--collapsed .bbg-toast__icon {
+  margin-top: 0;
+}
+
+.bbg-toast__icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bbg-toast__content {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bbg-toast__title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bbg-toast__title {
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--bbg-toast-text);
+  overflow-wrap: anywhere;
+}
+
+.bbg-toast__paused-pill {
+  padding: 1px 6px;
+  border-radius: var(--bbg-radius-full, 9999px);
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: var(--bbg-toast-pill-bg);
+  color: var(--bbg-toast-accent);
+}
+
+.bbg-toast__message {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--bbg-toast-subtext);
+  overflow-wrap: anywhere;
+}
+
+.bbg-toast__action {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--bbg-toast-accent);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.bbg-toast__action:focus-visible {
+  outline: none;
+  box-shadow: var(--bbg-focus-ring);
+  border-radius: var(--bbg-radius-xs, 4px);
+}
+
+.bbg-toast__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  margin: -4px -2px 0 0;
+}
+
+.bbg-toast--collapsed .bbg-toast__controls {
+  margin-top: 0;
+}
+
+.bbg-toast__ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--bbg-radius-sm, 6px);
+  background: transparent;
+  color: var(--bbg-toast-subtext);
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.bbg-toast__ctrl-btn:hover {
+  background: var(--bbg-toast-ctrl-hover);
+  color: var(--bbg-toast-text);
+}
+
+.bbg-toast__ctrl-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--bbg-focus-ring);
+}
+
+.bbg-toast__ctrl-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bbg-toast__progress-track {
+  height: 3px;
+  width: 100%;
+  background: var(--bbg-toast-track-bg);
+}
+
+.bbg-toast__progress-bar {
+  height: 100%;
+  background: var(--bbg-toast-accent);
+  transition: width 50ms linear;
+}
+
+@keyframes bbg-toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bbg-toast-leave {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(12px) scale(0.96);
+  }
+}
+
+@media (max-width: 640px) {
+  .bbg-toast__ctrl-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .bbg-toast__controls {
+    margin: -8px -4px -4px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bbg-toast {
+    animation: none;
+    transition: none;
+  }
+
+  .bbg-toast--leaving {
+    animation: none;
+  }
+
+  .bbg-toast__progress-bar {
+    transition: none;
+  }
+}

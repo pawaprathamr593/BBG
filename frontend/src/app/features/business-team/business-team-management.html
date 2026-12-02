@@ -148,60 +148,72 @@
 <app-workspace-drawer
   [open]="permissionDrawerOpen()"
   title="Role & Permissions"
-  description="Review tenant role assignment and access scope for this member."
+  description="Review workspace role assignment and access scope for this team member."
+  eyebrow="TEAM MEMBER DETAILS"
   (closed)="permissionDrawerOpen.set(false)"
 >
   @if (selectedMember(); as member) {
-    <div class="permission-panel-content">
-      <div class="panel-section">
-        <h3>Member Details</h3>
-        <div class="panel-info-card">
-          <strong>{{ member.full_name }}</strong>
-          <span>{{ member.email }}</span>
-          <span style="margin-top: 4px">
-            <app-status-badge
-              status="active"
-              [label]="member.role_codes || 'TENANT_ORDER_MANAGER'"
-              size="sm"
-            />
-          </span>
+    <div class="bbg-detail-stack">
+      <div class="bbg-detail-hero">
+        <div class="bbg-detail-hero-body">
+          <div class="bbg-detail-avatar is-round">
+            <span>{{ initials(member.full_name) }}</span>
+          </div>
+          <div class="bbg-detail-hero-copy">
+            <h3>{{ member.full_name }}</h3>
+            <p>{{ member.email || 'Email not provided' }}</p>
+            <div class="bbg-detail-pill-row">
+              <app-status-badge
+                status="active"
+                [label]="formatRole(member.role_codes)"
+                size="sm"
+              />
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="panel-section">
-        <h3>Assigned Entitlements</h3>
+      <section class="bbg-detail-section">
+        <div class="bbg-detail-section-header">
+          <h3>Assigned Workspace Permissions</h3>
+        </div>
         <div class="permissions-list">
           <div class="perm-item">
-            <span class="perm-icon">✓</span>
+            <span class="perm-icon" aria-hidden="true">✓</span>
             <div>
               <strong>Order Management</strong>
               <p>
-                View customer orders, update fulfillment statuses, and record delivery milestones.
+                View customer orders, update fulfilment statuses, and record delivery milestones.
               </p>
             </div>
           </div>
           <div class="perm-item">
-            <span class="perm-icon">✓</span>
+            <span class="perm-icon" aria-hidden="true">✓</span>
             <div>
               <strong>Catalogue Access</strong>
               <p>Inspect workspace product catalogue, pricing, and category taxonomy.</p>
             </div>
           </div>
           <div class="perm-item">
-            <span class="perm-icon">✓</span>
+            <span class="perm-icon" aria-hidden="true">✓</span>
             <div>
               <strong>Storefront Visibility</strong>
               <p>Review customer-facing storefront presentation and public publication state.</p>
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
       <div class="panel-role-guard">
-        <strong>Strict Tenant Isolation:</strong> Permissions are restricted to the current business
-        tenant workspace. Access to billing settings, plan modifications, and platform
-        administration is restricted to Tenant Owners and Platform Admins.
+        <strong>Strict Workspace Isolation:</strong> Permissions are restricted to the current business
+        workspace. Access to billing settings, plan modifications, and platform administration is
+        restricted to Business Owners and Platform Administrators.
       </div>
     </div>
   }
+  <footer workspace-drawer-footer>
+    <button type="button" class="bbg-btn-secondary" (click)="permissionDrawerOpen.set(false)">
+      Close
+    </button>
+  </footer>
 </app-workspace-drawer>

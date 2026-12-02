@@ -90,9 +90,9 @@ export class StatusBadgeComponent {
 
   readonly normalizedStatus = computed<StatusBadgeType>(() => {
     const s = this.status().toLowerCase();
-    if (['active', 'approved', 'delivered'].includes(s)) return s as StatusBadgeType;
+    if (['active', 'approved', 'delivered', 'published'].includes(s)) return 'active';
     if (['pending', 'processing', 'in_review'].includes(s)) return 'pending';
-    if (['rejected', 'cancelled', 'failed'].includes(s)) return 'rejected';
+    if (['rejected', 'cancelled', 'failed', 'terminated', 'suspended'].includes(s)) return 'rejected';
     if (['shipped', 'dispatched'].includes(s)) return 'shipped';
     if (['draft', 'inactive'].includes(s)) return 'draft';
     return 'info';

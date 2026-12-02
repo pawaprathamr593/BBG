@@ -9,6 +9,7 @@ import { PwaInstallPopupComponent } from './shared/pwa-install-popup/pwa-install
 import { PwaInstallService } from './core/pwa/pwa-install.service';
 import { ThemeService } from './core/theme/theme.service';
 import { UserProfileDrawerComponent } from './shared/user-profile-drawer/user-profile-drawer';
+import { ConfirmationDialogComponent, ToastHostComponent } from './core/notifications';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -19,6 +20,8 @@ import { UserProfileDrawerComponent } from './shared/user-profile-drawer/user-pr
     AuthPopupComponent,
     PwaInstallPopupComponent,
     UserProfileDrawerComponent,
+    ToastHostComponent,
+    ConfirmationDialogComponent,
   ],
   selector: 'app-root',
   styleUrl: './app.scss',

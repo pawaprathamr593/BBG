@@ -12,6 +12,7 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
 import { AuthDialogService } from '../../../core/auth/auth-dialog.service';
+import { ConfirmationService, NotificationService } from '../../../core/notifications';
 import { ProductReview, ProductRatingSummary } from '../../../core/reviews/product-review.models';
 import { ProductReviewApiService } from '../../../core/reviews/product-review-api.service';
 import { S3UploadService } from '../../../core/storage/s3-upload.service';
@@ -40,6 +41,8 @@ export class ProductReviewsComponent implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly authDialog = inject(AuthDialogService);
   private readonly s3Upload = inject(S3UploadService);
+  private readonly notifications = inject(NotificationService);
+  private readonly confirmation = inject(ConfirmationService);
 
   readonly productId = input.required<number>();
   readonly productName = input<string>('Product');
@@ -429,17 +432,24 @@ export class ProductReviewsComponent implements OnInit {
   }
 
   protected async deleteReview(reviewId: number): Promise<void> {
-    if (!confirm('Are you sure you want to delete your review?')) return;
+    const confirmed = await this.confirmation.confirm({
+      type: 'destructive',
+      title: 'Delete Review',
+      message: 'Are you sure you want to delete your review?',
+      confirmText: 'Delete Review',
+    });
+    if (!confirmed.confirmed) return;
 
     try {
       const res = await firstValueFrom(this.api.deleteReview(reviewId));
       if (res.status === 'SUCCESS') {
         this.reviews.update((list) => list.filter((r) => r.id !== reviewId));
         this.totalCount.update((cnt) => Math.max(0, cnt - 1));
+        this.notifications.success('Review deleted.');
         void this.loadSummaryOnly();
       }
-    } catch {
-      // Ignored
+    } catch (err) {
+      this.notifications.fromApiError(err, 'Unable to delete review.');
     }
   }
 

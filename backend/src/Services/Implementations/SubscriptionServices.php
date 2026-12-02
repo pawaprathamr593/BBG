@@ -50,6 +50,9 @@ final readonly class SubscriptionServices implements ISubscriptionServices
                 case 'listApplicationSubscriptions':
                     $resArr = $this->listApplicationSubscriptions($actionData);
                     break;
+                case 'getApplicationSubscriptionDetail':
+                    $resArr = $this->getApplicationSubscriptionDetail($actionData);
+                    break;
                 case 'listMySubscriptions':
                     $resArr = $this->getMySubscriptions($actionData);
                     break;
@@ -107,6 +110,12 @@ final readonly class SubscriptionServices implements ISubscriptionServices
                     break;
                 case 'cancelApplicationSubscription':
                     $resArr = $this->cancelApplicationSubscription($actionData);
+                    break;
+                case 'generateStagedCheckoutProofUploadUrl':
+                    $resArr = $this->generateStagedCheckoutProofUploadUrl($actionData);
+                    break;
+                case 'submitApplicationSubscriptionCheckout':
+                    $resArr = $this->submitApplicationSubscriptionCheckout($actionData);
                     break;
                 case 'requestSubscriptionRenewal':
                     $resArr = $this->manageSubscriptionRequest($actionData, true);
@@ -202,6 +211,7 @@ final readonly class SubscriptionServices implements ISubscriptionServices
                 if (!empty($proof['proof_file_path'])) {
                     $proof['proof_file_url'] = $this->s3Storage->createDownloadUrl((string) $proof['proof_file_path']);
                 }
+                unset($proof['proof_file_path']);
             }
             unset($proof);
             $resArr['data']['proofs'] = $proofs['data'];
@@ -209,6 +219,55 @@ final readonly class SubscriptionServices implements ISubscriptionServices
             $resArr['data']['proofs'] = [];
         }
 
+        $history = $this->dao->getSubscriptionReviewHistory($this->db, $tenantId, $subscriptionId);
+        $resArr['data']['review_history'] = $history['status'] === 'SUCCESS' ? $history['data'] : [];
+        unset($resArr['data']['payment_qr_file_path']);
+
+        return $resArr;
+    }
+
+    private function getApplicationSubscriptionDetail(array $actionData): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $context = $this->ownerOrTenantViewContext($actionData);
+        if ($context['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($context, 'SubscriptionServices::getApplicationSubscriptionDetail');
+        }
+        $subscriptionId = $this->positiveInt($actionData['subscription_id'] ?? null);
+        if ($subscriptionId === null) {
+            $resArr['msgArr'][] = 'A valid subscription_id is required.';
+            return $resArr;
+        }
+        $tenantId = (int) $context['data']['tenant_id'];
+        $result = $this->dao->getTenantSubscription($this->db, $tenantId, $subscriptionId);
+        if ($result['status'] !== 'SUCCESS' || $result['data'] === []) {
+            return $this->propagateFailure($result, 'SubscriptionServices::getApplicationSubscriptionDetail');
+        }
+        $data = $result['data'];
+        if (!empty($data['payment_qr_file_path'])) {
+            $data['payment_qr_url'] = $this->s3Storage->createDownloadUrl((string) $data['payment_qr_file_path']);
+        }
+        unset($data['payment_qr_file_path']);
+
+        $proofs = $this->dao->getSubscriptionProofs($this->db, $tenantId, $subscriptionId);
+        if ($proofs['status'] === 'SUCCESS') {
+            foreach ($proofs['data'] as &$proof) {
+                if (!empty($proof['proof_file_path'])) {
+                    $proof['proof_file_url'] = $this->s3Storage->createDownloadUrl((string) $proof['proof_file_path']);
+                }
+                unset($proof['proof_file_path']);
+            }
+            unset($proof);
+            $data['proofs'] = $proofs['data'];
+        } else {
+            $data['proofs'] = [];
+        }
+
+        $history = $this->dao->getSubscriptionReviewHistory($this->db, $tenantId, $subscriptionId);
+        $data['review_history'] = $history['status'] === 'SUCCESS' ? $history['data'] : [];
+
+        $resArr['status'] = 'SUCCESS';
+        $resArr['data'] = $data;
         return $resArr;
     }
 
@@ -430,9 +489,22 @@ final readonly class SubscriptionServices implements ISubscriptionServices
         }
         $transaction = $this->db->beginTransaction();
         try {
+            if (($subscription['data']['subscription_status'] ?? '') === 'REJECTED') {
+                $existingPending = $this->dao->hasPendingSubscriptionForUpdate($this->db, $tenantId, $subscriptionId);
+                if ($existingPending['status'] !== 'SUCCESS') {
+                    $transaction->rollBack();
+                    return $this->propagateFailure($existingPending, 'SubscriptionServices::manageSubscriptionProof');
+                }
+                if ($existingPending['data'] !== []) {
+                    $transaction->rollBack();
+                    $resArr['msgArr'][] = 'Another subscription request is already awaiting review for this tenant.';
+                    return $resArr;
+                }
+            }
+            $paymentRef = $this->nullableText($actionData['payment_reference'] ?? null, 120);
             $proof = $this->dao->insertSubscriptionProof(
                 $this->db, $tenantId, $subscriptionId, $userId,
-                $this->nullableText($actionData['payment_reference'] ?? null, 120), $proofPath,
+                $paymentRef, $proofPath,
             );
             if ($proof['status'] !== 'SUCCESS') {
                 $transaction->rollBack();
@@ -443,6 +515,19 @@ final readonly class SubscriptionServices implements ISubscriptionServices
                 if ($reopened['status'] !== 'SUCCESS') {
                     $transaction->rollBack();
                     return $this->propagateFailure($reopened, 'SubscriptionServices::manageSubscriptionProof');
+                }
+                $event = $this->dao->insertSubscriptionReviewEvent(
+                    $this->db,
+                    $tenantId,
+                    $subscriptionId,
+                    (int) ($proof['data']['id'] ?? 0),
+                    'RESUBMITTED',
+                    $paymentRef !== null ? ('Resubmitted payment proof (Ref: ' . $paymentRef . ').') : 'Resubmitted revised payment proof.',
+                    $userId,
+                );
+                if ($event['status'] !== 'SUCCESS') {
+                    $transaction->rollBack();
+                    return $this->propagateFailure($event, 'SubscriptionServices::manageSubscriptionProof');
                 }
             }
             $transaction->commit();
@@ -782,11 +867,312 @@ final readonly class SubscriptionServices implements ISubscriptionServices
         $userId = (int) $context['data']['user_id'];
         $subscriptionId = $this->positiveInt($actionData['subscription_id'] ?? null);
         $proofPath = $this->requiredText($actionData['proof_file_path'] ?? '', 500);
-        $expectedPattern = '/^tenants\/' . $tenantId . '\/subscription-proofs\/' . ($subscriptionId ?? 0) . '\/[a-f0-9]{32}\.(jpg|png|webp|pdf)$/D';
+        $expectedPattern = '/^tenants\/' . $tenantId . '\/subscription-proofs\/(?:' . ($subscriptionId ?? 0) . '|staged)\/[a-f0-9]{32}\.(jpg|png|webp|pdf)$/D';
         if ($subscriptionId === null || $proofPath === null || preg_match($expectedPattern, $proofPath) !== 1) {
             $resArr['msgArr'][] = 'A subscription_id and server-issued proof_file_path are required.';
             return $resArr;
         }
+        $verification = $this->verifyStoredProofObject($proofPath, $tenantId, $subscriptionId);
+        if ($verification['status'] !== 'SUCCESS') {
+            return $verification;
+        }
+        $subscription = $this->dao->getTenantSubscription($this->db, $tenantId, $subscriptionId);
+        if ($subscription['status'] !== 'SUCCESS' || $subscription['data'] === []) {
+            return $this->propagateFailure($subscription, 'SubscriptionServices::submitApplicationSubscriptionProof');
+        }
+        $currentStatus = (string) ($subscription['data']['subscription_status'] ?? '');
+        if (!in_array($currentStatus, ['PENDING', 'REJECTED'], true)) {
+            $resArr['msgArr'][] = 'Payment proof can only be submitted for pending or rejected subscription requests.';
+            return $resArr;
+        }
+        $pendingProof = $this->dao->hasPendingProof($this->db, $tenantId, $subscriptionId);
+        if ($pendingProof['status'] !== 'SUCCESS') return $this->propagateFailure($pendingProof, 'SubscriptionServices::submitApplicationSubscriptionProof');
+        if ($pendingProof['data'] !== []) {
+            $resArr['msgArr'][] = 'A payment proof is already awaiting review.';
+            return $resArr;
+        }
+
+        $newPlanId = null;
+        $newAmount = null;
+        $newCurrency = null;
+        $newPlanName = null;
+        $requestedPlanId = $this->positiveInt($actionData['plan_id'] ?? null);
+        if ($currentStatus === 'REJECTED' && $requestedPlanId !== null && $requestedPlanId !== (int) ($subscription['data']['plan_id'] ?? 0)) {
+            $plan = $this->dao->getPlan($this->db, $requestedPlanId);
+            if ($plan['status'] !== 'SUCCESS' || $plan['data'] === []) {
+                return $this->propagateFailure($plan, 'SubscriptionServices::submitApplicationSubscriptionProof');
+            }
+            $newPlanId = $requestedPlanId;
+            $newAmount = (string) $plan['data']['price'];
+            $newCurrency = (string) $plan['data']['currency'];
+            $newPlanName = (string) $plan['data']['plan_name'];
+        }
+
+        $qrConfig = $currentStatus === 'REJECTED' ? $this->dao->getActivePaymentQrConfig($this->db) : ['status' => 'SUCCESS', 'data' => []];
+        $paymentRef = $this->nullableText($actionData['payment_reference'] ?? null, 120);
+
+        $transaction = $this->db->beginTransaction();
+        try {
+            if ($currentStatus === 'REJECTED') {
+                $existingPending = $this->dao->hasPendingSubscriptionForUpdate($this->db, $tenantId, $subscriptionId);
+                if ($existingPending['status'] !== 'SUCCESS') {
+                    $transaction->rollBack();
+                    return $this->propagateFailure($existingPending, 'SubscriptionServices::submitApplicationSubscriptionProof');
+                }
+                if ($existingPending['data'] !== []) {
+                    $transaction->rollBack();
+                    $resArr['msgArr'][] = 'Another subscription request is already awaiting review for this business.';
+                    return $resArr;
+                }
+            }
+            $proof = $this->dao->insertSubscriptionProof(
+                $this->db, $tenantId, $subscriptionId, $userId,
+                $paymentRef, $proofPath,
+            );
+            if ($proof['status'] !== 'SUCCESS') {
+                $transaction->rollBack();
+                return $this->propagateFailure($proof, 'SubscriptionServices::submitApplicationSubscriptionProof');
+            }
+            $proofId = (int) ($proof['data']['id'] ?? 0);
+            if ($currentStatus === 'REJECTED') {
+                $reopened = $this->dao->setRejectedSubscriptionPending(
+                    $this->db, $tenantId, $subscriptionId, $userId,
+                    $newPlanId, $newAmount, $newCurrency,
+                );
+                if ($reopened['status'] !== 'SUCCESS') {
+                    $transaction->rollBack();
+                    return $this->propagateFailure($reopened, 'SubscriptionServices::submitApplicationSubscriptionProof');
+                }
+                if ($qrConfig['status'] === 'SUCCESS' && $qrConfig['data'] !== []) {
+                    $snapshot = $this->dao->upsertSubscriptionPaymentInstructions(
+                        $this->db, $tenantId, $subscriptionId, $userId, $qrConfig['data'],
+                    );
+                    if ($snapshot['status'] !== 'SUCCESS') {
+                        $transaction->rollBack();
+                        return $this->propagateFailure($snapshot, 'SubscriptionServices::submitApplicationSubscriptionProof');
+                    }
+                }
+                $noteParts = ['Owner resubmitted revised payment proof'];
+                if ($newPlanName !== null) {
+                    $noteParts[] = 'switched plan to ' . $newPlanName;
+                }
+                if ($paymentRef !== null) {
+                    $noteParts[] = 'Ref: ' . $paymentRef;
+                }
+                $event = $this->dao->insertSubscriptionReviewEvent(
+                    $this->db, $tenantId, $subscriptionId, $proofId,
+                    'RESUBMITTED', implode(' · ', $noteParts), $userId,
+                );
+                if ($event['status'] !== 'SUCCESS') {
+                    $transaction->rollBack();
+                    return $this->propagateFailure($event, 'SubscriptionServices::submitApplicationSubscriptionProof');
+                }
+            }
+            if (($application['approval_status'] ?? '') === 'DRAFT') {
+                $submitted = $this->businessDao->setBusinessApplicationPendingAfterPayment($this->db, $tenantId, $businessId, $userId);
+                if ($submitted['status'] !== 'SUCCESS') {
+                    $transaction->rollBack();
+                    return $this->propagateFailure($submitted, 'SubscriptionServices::submitApplicationSubscriptionProof');
+                }
+            }
+            $transaction->commit();
+            $resArr['status'] = 'SUCCESS';
+            $resArr['data'] = [
+                'business_id' => $businessId, 'tenant_id' => $tenantId,
+                'subscription_id' => $subscriptionId, 'proof_id' => $proofId,
+                'approval_status' => 'PENDING', 'subscription_status' => 'PENDING',
+            ];
+            return $resArr;
+        } catch (Throwable $exception) {
+            if ($transaction->isActive()) $transaction->rollBack();
+            throw $exception;
+        }
+    }
+
+    private function generateStagedCheckoutProofUploadUrl(array $actionData): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $context = $this->ownerOrTenantWriteContext($actionData, 'subscription.create');
+        if ($context['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($context, 'SubscriptionServices::generateStagedCheckoutProofUploadUrl');
+        }
+        $tenantId = (int) $context['data']['tenant_id'];
+        $fileName = $this->requiredText($actionData['original_file_name'] ?? '', 255);
+        $mimeType = strtolower($this->requiredText($actionData['mime_type'] ?? '', 100) ?? '');
+        $fileSize = $this->positiveInt($actionData['file_size_bytes'] ?? null);
+        $mimeExtensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'application/pdf' => 'pdf'];
+        if ($fileName === null || !isset($mimeExtensions[$mimeType])
+            || $fileSize === null || $fileSize > $this->s3Storage->getMaxUploadBytes()) {
+            $resArr['msgArr'][] = 'A valid file name, supported proof MIME type (JPG, PNG, WEBP, PDF) and permitted file_size_bytes are required.';
+            return $resArr;
+        }
+        $pending = $this->dao->hasPendingSubscription($this->db, $tenantId);
+        if ($pending['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($pending, 'SubscriptionServices::generateStagedCheckoutProofUploadUrl');
+        }
+        if ($pending['data'] !== []) {
+            $resArr['msgArr'][] = 'A subscription request is already awaiting review for this business. Cancel the pending request or wait for admin review before submitting another.';
+            return $resArr;
+        }
+        $key = 'tenants/' . $tenantId . '/subscription-proofs/staged/'
+            . bin2hex(random_bytes(16)) . '.' . $mimeExtensions[$mimeType];
+        $presigned = $this->s3Storage->createUploadUrl($key, $mimeType);
+        $resArr['status'] = 'SUCCESS';
+        $resArr['data'] = [
+            'upload_url' => $presigned['url'],
+            'object_key' => $key,
+            'method' => 'PUT',
+            'headers' => ['Content-Type' => $mimeType],
+            'expires_in' => $presigned['expires_in'],
+        ];
+        return $resArr;
+    }
+
+    private function submitApplicationSubscriptionCheckout(array $actionData): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $context = $this->ownerOrTenantWriteContext($actionData, 'subscription.create');
+        if ($context['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($context, 'SubscriptionServices::submitApplicationSubscriptionCheckout');
+        }
+        $tenantId = (int) $context['data']['tenant_id'];
+        $userId = (int) $context['data']['user_id'];
+        $application = $context['data']['application'] ?? null;
+        if (is_array($application) && !in_array($application['approval_status'] ?? '', ['APPROVED', 'PENDING', 'DRAFT'], true)) {
+            $resArr['msgArr'][] = 'Subscription checkout is only available for an eligible business workspace.';
+            return $resArr;
+        }
+        $planId = $this->positiveInt($actionData['plan_id'] ?? null);
+        $proofPath = $this->requiredText($actionData['proof_file_path'] ?? '', 500);
+        $paymentRef = $this->nullableText($actionData['payment_reference'] ?? null, 120);
+        $expectedPattern = '/^tenants\/' . $tenantId . '\/subscription-proofs\/staged\/[a-f0-9]{32}\.(jpg|png|webp|pdf)$/D';
+        if ($planId === null || $proofPath === null || preg_match($expectedPattern, $proofPath) !== 1) {
+            $resArr['msgArr'][] = 'A valid plan_id and server-issued staged proof_file_path are required to submit a subscription request.';
+            return $resArr;
+        }
+        $verification = $this->verifyStoredProofObject($proofPath, $tenantId, null);
+        if ($verification['status'] !== 'SUCCESS') {
+            return $verification;
+        }
+        $plan = $this->dao->getPlan($this->db, $planId);
+        if ($plan['status'] !== 'SUCCESS' || $plan['data'] === []) {
+            return $this->propagateFailure($plan, 'SubscriptionServices::submitApplicationSubscriptionCheckout');
+        }
+        $qrConfig = $this->dao->getActivePaymentQrConfig($this->db);
+        if ($qrConfig['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($qrConfig, 'SubscriptionServices::submitApplicationSubscriptionCheckout');
+        }
+        if ($qrConfig['data'] === []) {
+            $resArr['msgArr'][] = 'Subscription payments are not configured yet. Please contact BBG support.';
+            return $resArr;
+        }
+
+        $replacesSubscriptionId = $this->positiveInt($actionData['subscription_id'] ?? null);
+        if ($replacesSubscriptionId !== null) {
+            $current = $this->dao->getTenantSubscription($this->db, $tenantId, $replacesSubscriptionId);
+            if ($current['status'] !== 'SUCCESS' || $current['data'] === []) {
+                return $this->propagateFailure($current, 'SubscriptionServices::submitApplicationSubscriptionCheckout');
+            }
+            $currentStatus = (string) ($current['data']['subscription_status'] ?? '');
+            if (!in_array($currentStatus, ['ACTIVE', 'GRACE_PERIOD', 'EXPIRED'], true)) {
+                $resArr['msgArr'][] = 'Only an active, grace-period or expired subscription can be renewed or upgraded.';
+                return $resArr;
+            }
+        } else {
+            $latestReplaceable = $this->dao->getLatestReplaceableSubscription($this->db, $tenantId);
+            if ($latestReplaceable['status'] !== 'SUCCESS') {
+                return $this->propagateFailure($latestReplaceable, 'SubscriptionServices::submitApplicationSubscriptionCheckout');
+            }
+            if ($latestReplaceable['data'] !== []) {
+                $replacesSubscriptionId = (int) $latestReplaceable['data']['id'];
+            }
+        }
+
+        $transaction = $this->db->beginTransaction();
+        try {
+            $existingPending = $this->dao->hasPendingSubscriptionForUpdate($this->db, $tenantId);
+            if ($existingPending['status'] !== 'SUCCESS') {
+                $transaction->rollBack();
+                return $this->propagateFailure($existingPending, 'SubscriptionServices::submitApplicationSubscriptionCheckout');
+            }
+            if ($existingPending['data'] !== []) {
+                $transaction->rollBack();
+                $resArr['msgArr'][] = 'A subscription request is already awaiting review for this business.';
+                return $resArr;
+            }
+
+            $created = $this->dao->insertSubscription(
+                $this->db,
+                $tenantId,
+                $planId,
+                $userId,
+                (string) $plan['data']['price'],
+                (string) $plan['data']['currency'],
+                $replacesSubscriptionId,
+            );
+            if ($created['status'] !== 'SUCCESS') {
+                $transaction->rollBack();
+                return $this->propagateFailure($created, 'SubscriptionServices::submitApplicationSubscriptionCheckout');
+            }
+            $newSubscriptionId = (int) $created['data']['id'];
+
+            $snapshot = $this->dao->insertSubscriptionPaymentInstructions(
+                $this->db, $tenantId, $newSubscriptionId, $userId, $qrConfig['data'],
+            );
+            if ($snapshot['status'] !== 'SUCCESS') {
+                $transaction->rollBack();
+                return $this->propagateFailure($snapshot, 'SubscriptionServices::submitApplicationSubscriptionCheckout');
+            }
+
+            $proof = $this->dao->insertSubscriptionProof(
+                $this->db, $tenantId, $newSubscriptionId, $userId, $paymentRef, $proofPath,
+            );
+            if ($proof['status'] !== 'SUCCESS') {
+                $transaction->rollBack();
+                return $this->propagateFailure($proof, 'SubscriptionServices::submitApplicationSubscriptionCheckout');
+            }
+
+            if (is_array($application) && ($application['approval_status'] ?? '') === 'DRAFT' && !empty($application['business_id'])) {
+                $submitted = $this->businessDao->setBusinessApplicationPendingAfterPayment(
+                    $this->db, $tenantId, (int) $application['business_id'], $userId,
+                );
+                if ($submitted['status'] !== 'SUCCESS') {
+                    $transaction->rollBack();
+                    return $this->propagateFailure($submitted, 'SubscriptionServices::submitApplicationSubscriptionCheckout');
+                }
+            }
+
+            $transaction->commit();
+
+            $details = $this->dao->getTenantSubscription($this->db, $tenantId, $newSubscriptionId);
+            if ($details['status'] !== 'SUCCESS' || $details['data'] === []) {
+                return $this->propagateFailure($details, 'SubscriptionServices::submitApplicationSubscriptionCheckout');
+            }
+            $data = $details['data'];
+            if (!empty($data['payment_qr_file_path'])) {
+                $data['payment_qr_url'] = $this->s3Storage->createDownloadUrl((string) $data['payment_qr_file_path']);
+            }
+            unset($data['payment_qr_file_path']);
+
+            $resArr['status'] = 'SUCCESS';
+            $resArr['data'] = [
+                'tenant_id' => $tenantId,
+                'replaces_subscription_id' => $replacesSubscriptionId,
+                'proof_id' => (int) ($proof['data']['id'] ?? 0),
+                'subscription' => $data,
+            ];
+            return $resArr;
+        } catch (Throwable $exception) {
+            if ($transaction->isActive()) {
+                $transaction->rollBack();
+            }
+            throw $exception;
+        }
+    }
+
+    private function verifyStoredProofObject(string $proofPath, int $tenantId, ?int $subscriptionId): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
         try {
             $storedObject = $this->s3Storage->headObject($proofPath);
             $actualMimeType = strtolower((string) ($storedObject['ContentType'] ?? ''));
@@ -805,63 +1191,37 @@ final readonly class SubscriptionServices implements ISubscriptionServices
                 $resArr['msgArr'][] = 'Uploaded subscription proof failed file type, content signature or file size verification.';
                 return $resArr;
             }
+            $resArr['status'] = 'SUCCESS';
+            return $resArr;
         } catch (Throwable $exception) {
-            $this->logger->warning('Application subscription proof S3 object verification failed.', [
-                'tenant_id' => $tenantId, 'subscription_id' => $subscriptionId, 'exception' => $exception,
+            $this->logger->warning('Subscription proof S3 object verification failed.', [
+                'tenant_id' => $tenantId,
+                'subscription_id' => $subscriptionId,
+                'exception' => $exception,
             ]);
             $resArr['msgArr'][] = 'Subscription proof object could not be verified in storage.';
             return $resArr;
         }
-        $subscription = $this->dao->getTenantSubscription($this->db, $tenantId, $subscriptionId);
-        if ($subscription['status'] !== 'SUCCESS' || $subscription['data'] === []) {
-            return $this->propagateFailure($subscription, 'SubscriptionServices::submitApplicationSubscriptionProof');
+    }
+
+    private function ownerOrTenantViewContext(array $actionData): array
+    {
+        $ownerCtx = $this->applicationOwnerContext($actionData);
+        if ($ownerCtx['status'] === 'SUCCESS') {
+            $ownerCtx['data']['tenant_id'] = (int) $ownerCtx['data']['application']['tenant_id'];
+            return $ownerCtx;
         }
-        if (!in_array($subscription['data']['subscription_status'], ['PENDING', 'REJECTED'], true)) {
-            $resArr['msgArr'][] = 'Payment proof can only be submitted for pending or rejected subscription requests.';
-            return $resArr;
+        return $this->tenantContext($actionData, 'subscription.view');
+    }
+
+    private function ownerOrTenantWriteContext(array $actionData, string $permissionCode): array
+    {
+        $ownerCtx = $this->applicationOwnerContext($actionData);
+        if ($ownerCtx['status'] === 'SUCCESS') {
+            $ownerCtx['data']['tenant_id'] = (int) $ownerCtx['data']['application']['tenant_id'];
+            return $ownerCtx;
         }
-        $pendingProof = $this->dao->hasPendingProof($this->db, $tenantId, $subscriptionId);
-        if ($pendingProof['status'] !== 'SUCCESS') return $this->propagateFailure($pendingProof, 'SubscriptionServices::submitApplicationSubscriptionProof');
-        if ($pendingProof['data'] !== []) {
-            $resArr['msgArr'][] = 'A payment proof is already awaiting review.';
-            return $resArr;
-        }
-        $transaction = $this->db->beginTransaction();
-        try {
-            $proof = $this->dao->insertSubscriptionProof(
-                $this->db, $tenantId, $subscriptionId, $userId,
-                $this->nullableText($actionData['payment_reference'] ?? null, 120), $proofPath,
-            );
-            if ($proof['status'] !== 'SUCCESS') {
-                $transaction->rollBack();
-                return $this->propagateFailure($proof, 'SubscriptionServices::submitApplicationSubscriptionProof');
-            }
-            if (($subscription['data']['subscription_status'] ?? '') === 'REJECTED') {
-                $reopened = $this->dao->setRejectedSubscriptionPending($this->db, $tenantId, $subscriptionId, $userId);
-                if ($reopened['status'] !== 'SUCCESS') {
-                    $transaction->rollBack();
-                    return $this->propagateFailure($reopened, 'SubscriptionServices::submitApplicationSubscriptionProof');
-                }
-            }
-            if (($application['approval_status'] ?? '') === 'DRAFT') {
-                $submitted = $this->businessDao->setBusinessApplicationPendingAfterPayment($this->db, $tenantId, $businessId, $userId);
-                if ($submitted['status'] !== 'SUCCESS') {
-                    $transaction->rollBack();
-                    return $this->propagateFailure($submitted, 'SubscriptionServices::submitApplicationSubscriptionProof');
-                }
-            }
-            $transaction->commit();
-            $resArr['status'] = 'SUCCESS';
-            $resArr['data'] = [
-                'business_id' => $businessId, 'tenant_id' => $tenantId,
-                'subscription_id' => $subscriptionId, 'proof_id' => (int) ($proof['data']['id'] ?? 0),
-                'approval_status' => 'PENDING', 'subscription_status' => 'PENDING',
-            ];
-            return $resArr;
-        } catch (Throwable $exception) {
-            if ($transaction->isActive()) $transaction->rollBack();
-            throw $exception;
-        }
+        return $this->tenantContext($actionData, $permissionCode);
     }
 
     private function applicationOwnerContext(array $actionData): array
@@ -964,6 +1324,13 @@ final readonly class SubscriptionServices implements ISubscriptionServices
     private function getPaymentInstructions(array $actionData): array
     {
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $principal = $this->authServices->getAuth([
+            'actionType' => 'getPrincipal',
+            'actionData' => ['action' => 'getPrincipal', '_accessToken' => (string) ($actionData['_accessToken'] ?? '')],
+        ]);
+        if ($principal['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($principal, 'SubscriptionServices::getPaymentInstructions');
+        }
         $qrConfig = $this->dao->getActivePaymentQrConfig($this->db);
         if ($qrConfig['status'] !== 'SUCCESS') {
             return $this->propagateFailure($qrConfig, 'SubscriptionServices::getPaymentInstructions');
@@ -976,6 +1343,7 @@ final readonly class SubscriptionServices implements ISubscriptionServices
         if (!empty($data['qr_file_path'])) {
             $data['payment_qr_url'] = $this->s3Storage->createDownloadUrl((string) $data['qr_file_path']);
         }
+        unset($data['qr_file_path']);
         $resArr['status'] = 'SUCCESS';
         $resArr['data'] = $data;
         return $resArr;
@@ -984,24 +1352,46 @@ final readonly class SubscriptionServices implements ISubscriptionServices
     private function cancelApplicationSubscription(array $actionData): array
     {
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
-        $context = $this->applicationOwnerContext($actionData);
+        $context = $this->ownerOrTenantWriteContext($actionData, 'subscription.update');
         if ($context['status'] !== 'SUCCESS') {
             return $this->propagateFailure($context, 'SubscriptionServices::cancelApplicationSubscription');
         }
-        $application = $context['data']['application'];
-        $tenantId = (int) $application['tenant_id'];
+        $tenantId = (int) $context['data']['tenant_id'];
         $userId = (int) $context['data']['user_id'];
         $subscriptionId = $this->positiveInt($actionData['subscription_id'] ?? null);
         if ($subscriptionId === null) {
             $resArr['msgArr'][] = 'A valid subscription_id is required.';
             return $resArr;
         }
-        $result = $this->dao->cancelPendingSubscription($this->db, $tenantId, $subscriptionId, $userId);
-        if ($result['status'] !== 'SUCCESS') {
-            return $this->propagateFailure($result, 'SubscriptionServices::cancelApplicationSubscription');
+        $transaction = $this->db->beginTransaction();
+        try {
+            $result = $this->dao->cancelPendingSubscription($this->db, $tenantId, $subscriptionId, $userId);
+            if ($result['status'] !== 'SUCCESS') {
+                $transaction->rollBack();
+                return $this->propagateFailure($result, 'SubscriptionServices::cancelApplicationSubscription');
+            }
+            $event = $this->dao->insertSubscriptionReviewEvent(
+                $this->db,
+                $tenantId,
+                $subscriptionId,
+                null,
+                'CANCELLED',
+                'Cancelled by business owner before review.',
+                $userId,
+            );
+            if ($event['status'] !== 'SUCCESS') {
+                $transaction->rollBack();
+                return $this->propagateFailure($event, 'SubscriptionServices::cancelApplicationSubscription');
+            }
+            $transaction->commit();
+            $resArr['status'] = 'SUCCESS';
+            $resArr['data'] = $result['data'];
+            return $resArr;
+        } catch (Throwable $exception) {
+            if ($transaction->isActive()) {
+                $transaction->rollBack();
+            }
+            throw $exception;
         }
-        $resArr['status'] = 'SUCCESS';
-        $resArr['data'] = $result['data'];
-        return $resArr;
     }
 }

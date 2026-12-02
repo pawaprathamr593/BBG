@@ -4,6 +4,7 @@
 }
 
 .store-shell {
+  --bbg-header-height: 56px;
   --store-accent: var(--bbg-brand-primary, var(--brand));
   --store-accent-dark: var(--bbg-brand-primary-hover, var(--brand-strong));
   --store-accent-soft: var(--bbg-brand-primary-soft, var(--brand-soft));
@@ -16,8 +17,9 @@
 }
 
 .store-header {
-  position: relative;
-  z-index: 1005;
+  position: sticky;
+  top: 0;
+  z-index: 1200;
   width: 100%;
   box-shadow: 0 4px 20px rgba(11, 48, 32, 0.14);
 }
@@ -493,9 +495,7 @@
     padding: 12px;
     border: 1px solid rgba(255, 255, 255, 0.16);
     border-radius: var(--bbg-radius-xl, 16px);
-    background: rgba(11, 48, 32, 0.94);
-    backdrop-filter: var(--bbg-glass-blur);
-    -webkit-backdrop-filter: var(--bbg-glass-blur);
+    background: var(--bbg-surface-header, #174d35);
     box-shadow: 0 20px 48px rgba(0, 0, 0, 0.35);
   }
   .store-nav.is-open {

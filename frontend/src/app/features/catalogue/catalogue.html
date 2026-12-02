@@ -517,6 +517,13 @@
                       }
                       <td class="td-actions">
                         <div class="row-actions-group">
+                          <button
+                            type="button"
+                            class="btn-action-outline"
+                            (click)="viewProduct(product)"
+                          >
+                            View
+                          </button>
                           @if (canUpdate()) {
                             <button
                               type="button"
@@ -611,6 +618,9 @@
 
                     <!-- CARD ACTIONS -->
                     <div class="card-actions-row">
+                      <button type="button" class="btn-action-outline" (click)="viewProduct(product)">
+                        View Details
+                      </button>
                       @if (canUpdate()) {
                         <button type="button" class="btn-action-outline" (click)="edit(product)">
                           Edit
@@ -651,101 +661,293 @@
   }
 
   <app-workspace-drawer
+    [open]="detailProduct() !== null"
+    [title]="detailProduct()?.product_name ?? 'Product Details'"
+    description="Review product specifications, pricing, availability, and media gallery."
+    eyebrow="PRODUCT DETAILS"
+    width="wide"
+    [status]="detailProduct()?.publication_status ?? ''"
+    (closed)="closeDetailDrawer()"
+  >
+    @if (detailProduct(); as product) {
+      <div class="bbg-detail-stack">
+        <section class="bbg-detail-section">
+          <div class="bbg-detail-section-header">
+            <h3>Product Gallery</h3>
+            @if (detailImageItems().length > 1) {
+              <span>{{ detailImageItems().length }} images</span>
+            }
+          </div>
+          <div class="bbg-media-stage">
+            @if (activeDetailImageUrl() && !isMediaBroken(activeDetailImageUrl())) {
+              <img
+                [src]="activeDetailImageUrl()"
+                [alt]="product.product_name"
+                (error)="markMediaBroken(activeDetailImageUrl())"
+                (click)="openLightbox(activeDetailImageUrl(), product.product_name)"
+              />
+            } @else {
+              <div class="bbg-media-placeholder">
+                <span class="placeholder-icon" aria-hidden="true">📦</span>
+                <span>{{ detailMediaLoading() ? 'Loading product media…' : 'No product image uploaded yet' }}</span>
+              </div>
+            }
+          </div>
+
+          @if (detailImageItems().length > 1) {
+            <div class="bbg-media-thumbs" role="list" aria-label="Product image thumbnails">
+              @for (img of detailImageItems(); track img.id) {
+                <button
+                  type="button"
+                  class="bbg-media-thumb-btn"
+                  [class.active]="activeDetailImageUrl() === img.url"
+                  [attr.aria-label]="'Preview ' + img.original_file_name"
+                  (click)="selectDetailImage(img.url)"
+                >
+                  <img
+                    [src]="img.url!"
+                    [alt]="img.original_file_name"
+                    (error)="markMediaBroken(img.url)"
+                  />
+                </button>
+              }
+            </div>
+          }
+
+          @if (detailAttachmentItems().length) {
+            <div class="bbg-detail-stack">
+              @for (att of detailAttachmentItems(); track att.id) {
+                <div class="bbg-doc-attachment-card">
+                  <div class="doc-meta">
+                    <span class="doc-badge">{{ att.media_type }}</span>
+                    <strong>{{ att.original_file_name }}</strong>
+                  </div>
+                  <a
+                    [href]="att.url!"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="bbg-btn-secondary"
+                  >
+                    Open ↗
+                  </a>
+                </div>
+              }
+            </div>
+          }
+        </section>
+
+        <section class="bbg-detail-section">
+          <div class="bbg-detail-section-header">
+            <h3>Product Information</h3>
+          </div>
+          <div class="bbg-detail-grid">
+            <div class="bbg-detail-item">
+              <span class="item-label">Product Name</span>
+              <span class="item-value">{{ product.product_name }}</span>
+            </div>
+            <div class="bbg-detail-item">
+              <span class="item-label">Product Code / SKU</span>
+              <span class="item-value"><span class="bbg-code-pill">{{ product.product_code }}</span></span>
+            </div>
+            <div class="bbg-detail-item">
+              <span class="item-label">Category</span>
+              <span class="item-value" [class.is-empty]="!product.category_name">
+                {{ product.category_name || 'Uncategorised' }}
+              </span>
+            </div>
+            <div class="bbg-detail-item">
+              <span class="item-label">Brand</span>
+              <span class="item-value" [class.is-empty]="!product.brand_name">
+                {{ product.brand_name || 'Not provided' }}
+              </span>
+            </div>
+            <div class="bbg-detail-item">
+              <span class="item-label">Base Unit</span>
+              <span class="item-value">{{ unitLabelFor(product) }}</span>
+            </div>
+            <div class="bbg-detail-item">
+              <span class="item-label">Barcode</span>
+              <span class="item-value" [class.is-empty]="!product.barcode">
+                {{ product.barcode || 'Not provided' }}
+              </span>
+            </div>
+            <div class="bbg-detail-item span-full">
+              <span class="item-label">Product Description</span>
+              <span class="item-value is-prose" [class.is-empty]="!product.description">
+                {{ product.description || 'No product description provided' }}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section class="bbg-detail-section">
+          <div class="bbg-detail-section-header">
+            <h3>Pricing &amp; Availability</h3>
+          </div>
+          <div class="bbg-detail-grid">
+            <div class="bbg-detail-item">
+              <span class="item-label">Selling Price</span>
+              <span class="item-value is-price">
+                ₹{{ product.selling_price | number: '1.2-2' }}
+                @if (product.unit_symbol) {
+                  <small>/ {{ product.unit_symbol }}</small>
+                }
+              </span>
+            </div>
+            <div class="bbg-detail-item">
+              <span class="item-label">Cost Price</span>
+              <span class="item-value">₹{{ product.cost_price | number: '1.2-2' }}</span>
+            </div>
+            <div class="bbg-detail-item">
+              <span class="item-label">Tax Rate</span>
+              <span class="item-value">{{ product.tax_rate | number: '1.0-2' }}%</span>
+            </div>
+            <div class="bbg-detail-item">
+              <span class="item-label">Availability Status</span>
+              <span class="item-value">
+                <app-status-badge [status]="product.publication_status" />
+              </span>
+            </div>
+          </div>
+        </section>
+      </div>
+    }
+    <footer workspace-drawer-footer>
+      <button type="button" class="bbg-btn-secondary" (click)="closeDetailDrawer()">
+        Close
+      </button>
+      @if (canUpdate() && detailProduct()) {
+        <button type="button" class="bbg-btn-primary" (click)="editFromDetail()">
+          Edit Product
+        </button>
+      }
+    </footer>
+  </app-workspace-drawer>
+
+  <app-workspace-drawer
     [open]="showForm()"
     [title]="editingId() ? 'Edit product' : 'Add product'"
     [description]="
       editingId()
-        ? 'Update product information and manage its media.'
-        : 'Add a product to this business catalogue.'
+        ? 'Update product specifications, pricing, publication status, and media.'
+        : 'Add a new product or service to your business catalogue.'
     "
+    eyebrow="PRODUCT CATALOGUE"
+    width="wide"
     (closed)="closeForm()"
   >
-    <form (ngSubmit)="saveProduct()">
-      <div class="form-grid">
-        <label
-          >Product code<input
+    <form class="bbg-drawer-form" (ngSubmit)="saveProduct()">
+      <div class="bbg-form-grid-2">
+        <label class="bbg-field">
+          <span class="bbg-field-label">Product code / SKU <span class="bbg-required">*</span></span>
+          <input
             name="productCode"
             [(ngModel)]="form.product_code"
             maxlength="80"
+            placeholder="e.g. SKU-1001"
             required
-        /></label>
-        <label
-          >Product name<input
+          />
+        </label>
+        <label class="bbg-field">
+          <span class="bbg-field-label">Product name <span class="bbg-required">*</span></span>
+          <input
             name="productName"
             [(ngModel)]="form.product_name"
             maxlength="180"
+            placeholder="e.g. Ergonomic Mesh Chair"
             required
-        /></label>
-        <label
-          >Category<select name="category" [(ngModel)]="form.category_id">
+          />
+        </label>
+        <label class="bbg-field">
+          <span class="bbg-field-label">Category <span class="bbg-optional">(Optional)</span></span>
+          <select name="category" [(ngModel)]="form.category_id">
             <option [ngValue]="null">Uncategorised</option>
             @for (category of categories(); track category.id) {
               <option [ngValue]="category.id">{{ category.category_name }}</option>
             }
-          </select></label
-        >
-        <label
-          >Base unit<select name="unit" [(ngModel)]="form.base_unit_id" required>
+          </select>
+        </label>
+        <label class="bbg-field">
+          <span class="bbg-field-label">Base unit <span class="bbg-required">*</span></span>
+          <select name="unit" [(ngModel)]="form.base_unit_id" required>
             <option [ngValue]="null">Select unit</option>
             @for (unit of units(); track unit.id) {
               <option [ngValue]="unit.id">{{ unit.unit_name }} ({{ unit.unit_symbol }})</option>
             }
-          </select></label
-        >
-        <label>Brand<input name="brand" [(ngModel)]="form.brand_name" maxlength="120" /></label>
-        <label>Barcode<input name="barcode" [(ngModel)]="form.barcode" maxlength="100" /></label>
-        <label
-          >Cost price<input
+          </select>
+        </label>
+        <label class="bbg-field">
+          <span class="bbg-field-label">Brand <span class="bbg-optional">(Optional)</span></span>
+          <input name="brand" [(ngModel)]="form.brand_name" maxlength="120" placeholder="Brand or manufacturer" />
+        </label>
+        <label class="bbg-field">
+          <span class="bbg-field-label">Barcode <span class="bbg-optional">(Optional)</span></span>
+          <input name="barcode" [(ngModel)]="form.barcode" maxlength="100" placeholder="EAN / UPC barcode" />
+        </label>
+        <label class="bbg-field">
+          <span class="bbg-field-label">Cost price (₹)</span>
+          <input
             type="number"
             name="cost"
             [(ngModel)]="form.cost_price"
             min="0"
             step="0.01"
-        /></label>
-        <label
-          >Selling price<input
+          />
+        </label>
+        <label class="bbg-field">
+          <span class="bbg-field-label">Selling price (₹) <span class="bbg-required">*</span></span>
+          <input
             type="number"
             name="selling"
             [(ngModel)]="form.selling_price"
             min="0"
             step="0.01"
-        /></label>
-        <label
-          >Tax rate (%)<input
+            required
+          />
+        </label>
+        <label class="bbg-field">
+          <span class="bbg-field-label">Tax rate (%)</span>
+          <input
             type="number"
             name="tax"
             [(ngModel)]="form.tax_rate"
             min="0"
             max="100"
             step="0.01"
-        /></label>
+          />
+        </label>
         @if (editingId()) {
-          <label
-            >Publication status<select name="publication" [(ngModel)]="form.publication_status">
+          <label class="bbg-field">
+            <span class="bbg-field-label">Publication status</span>
+            <select name="publication" [(ngModel)]="form.publication_status">
               <option value="DRAFT">Draft</option>
               <option value="PUBLISHED">Published</option>
-            </select></label
-          >
+            </select>
+          </label>
         }
-        <label class="span-two"
-          >Description<textarea
-            name="description"
-            [(ngModel)]="form.description"
-            maxlength="5000"
-            rows="3"
-          ></textarea>
-        </label>
       </div>
+
+      <label class="bbg-field">
+        <span class="bbg-field-label">Description <span class="bbg-optional">(Optional)</span></span>
+        <textarea
+          name="description"
+          [(ngModel)]="form.description"
+          maxlength="5000"
+          rows="3"
+          placeholder="Describe product features, dimensions, warranty, or ordering details…"
+        ></textarea>
+      </label>
+
       <section class="media-manager" aria-label="Product media">
         <div class="media-heading">
           <div>
-            <strong>Product media</strong>
-            <p>Add multiple images, videos, audio clips or PDF documents.</p>
+            <strong>Product Media &amp; Attachments</strong>
+            <p>Upload multiple product photos, videos, audio clips, or PDF brochures.</p>
           </div>
-          <span>{{ selectedMediaFiles().length + existingMedia().length }} files</span>
+          <span>{{ selectedMediaFiles().length + existingMedia().length }} file(s)</span>
         </div>
         <label
-          class="media-dropzone"
+          class="bbg-upload-dropzone"
           (dragover)="allowMediaDrop($event)"
           (drop)="dropMedia($event)"
         >
@@ -756,11 +958,12 @@
             (change)="selectMedia($event)"
             [disabled]="saving() || mediaBusy()"
           />
-          <span class="upload-symbol">＋</span><strong>Choose files to upload</strong
-          ><small>Images · Video · Audio · PDF. Select multiple files at once.</small>
+          <span class="upload-icon" aria-hidden="true">＋</span>
+          <strong>Choose or drop files to upload</strong>
+          <small>JPG, PNG, WEBP, MP4, Audio or PDF · Multiple files supported</small>
         </label>
         @if (mediaError()) {
-          <p class="form-error" role="alert">{{ mediaError() }}</p>
+          <p class="bbg-drawer-alert error" role="alert">{{ mediaError() }}</p>
         }
         @if (selectedMediaFiles().length) {
           <div class="existing-media-heading">
@@ -771,7 +974,12 @@
               <div class="media-item">
                 @if (previewMediaUrl(file); as preview) {
                   @if (file.type.startsWith('image/')) {
-                    <img class="media-thumb" [src]="preview" [alt]="file.name" />
+                    <img
+                      class="media-thumb"
+                      [src]="preview"
+                      [alt]="file.name"
+                      (click)="openLightbox(preview, file.name)"
+                    />
                   } @else if (file.type.startsWith('video/')) {
                     <video class="media-preview" controls [src]="preview"></video>
                   } @else if (file.type.startsWith('audio/')) {
@@ -783,8 +991,8 @@
                   <span class="media-kind">{{ mediaKind(file.type) }}</span>
                 }
                 <div>
-                  <strong>{{ file.name }}</strong
-                  ><small>{{ formatFileSize(file.size) }} · Ready to upload</small>
+                  <strong>{{ file.name }}</strong>
+                  <small>{{ formatFileSize(file.size) }} · Staged</small>
                 </div>
                 <div class="media-item-actions">
                   @if (isStagedPrimary($index)) {
@@ -814,30 +1022,33 @@
         }
         @if (existingMedia().length) {
           <div class="existing-media-heading">
-            <strong>Existing product media ({{ existingMedia().length }})</strong>
+            <strong>Saved product media ({{ existingMedia().length }})</strong>
           </div>
           <div class="media-list">
             @for (media of existingMedia(); track media.id) {
               <div class="media-item">
-                @if (media.url && media.media_type === 'IMAGE') {
-                  <img class="media-thumb" [src]="media.url" [alt]="media.original_file_name" />
+                @if (media.url && media.media_type === 'IMAGE' && !isMediaBroken(media.url)) {
+                  <img
+                    class="media-thumb"
+                    [src]="media.url"
+                    [alt]="media.original_file_name"
+                    (error)="markMediaBroken(media.url)"
+                    (click)="openLightbox(media.url, media.original_file_name)"
+                  />
                 } @else if (media.url && media.media_type === 'VIDEO') {
                   <video class="media-preview" controls [src]="media.url"></video>
                 } @else if (media.url && media.media_type === 'AUDIO') {
                   <audio class="media-audio" controls [src]="media.url"></audio>
-                } @else if (media.url && media.media_type === 'DOCUMENT') {
-                  <a class="media-kind" [href]="media.url" target="_blank" rel="noopener">{{
+                } @else if (media.url) {
+                  <a class="media-kind" [href]="media.url" target="_blank" rel="noopener noreferrer">{{
                     media.media_type
-                  }}</a>
+                  }} ↗</a>
                 } @else {
                   <span class="media-kind">{{ media.media_type }}</span>
                 }
                 <div>
-                  <strong>{{ media.original_file_name }}</strong
-                  ><small
-                    >{{ formatFileSize(media.file_size_bytes) }} ·
-                    {{ media.is_primary ? 'Primary media' : media.media_type }}</small
-                  >
+                  <strong>{{ media.original_file_name }}</strong>
+                  <small>{{ formatFileSize(media.file_size_bytes) }} · {{ media.is_primary ? 'Primary media' : media.media_type }}</small>
                 </div>
                 <div class="media-item-actions">
                   @if (media.is_primary === 1) {
@@ -870,26 +1081,30 @@
         }
         @if (mediaBusy()) {
           <div class="media-progress-wrap">
-            <progress class="media-progress" [value]="mediaUploadProgress()" max="100"></progress
-            ><span>Uploading media… {{ mediaUploadProgress() }}%</span>
+            <progress class="media-progress" [value]="mediaUploadProgress()" max="100"></progress>
+            <span>Uploading media… {{ mediaUploadProgress() }}%</span>
           </div>
         }
       </section>
-      <p class="form-note">
-        New products are saved as drafts. Publishing and product limits are validated by BBG based
-        on your active subscription.
+
+      <p class="bbg-field-hint">
+        New products are saved as drafts. Publishing and catalogue limits are validated against your active subscription plan.
       </p>
+
       @if (formError()) {
-        <p class="form-error" role="alert">{{ formError() }}</p>
+        <p class="bbg-drawer-alert error" role="alert">{{ formError() }}</p>
       }
-      <footer>
-        <button type="button" class="secondary-button" (click)="closeForm()">Cancel</button
-        ><button
+
+      <footer class="bbg-drawer-footer">
+        <button type="button" class="bbg-btn-secondary" (click)="closeForm()" [disabled]="saving()">
+          Cancel
+        </button>
+        <button
           type="submit"
-          class="primary-button"
+          class="bbg-btn-primary"
           [disabled]="saving() || (editingId() ? !canUpdate() : !canCreate())"
         >
-          {{ saving() ? 'Saving…' : 'Save product' }}
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Create Product' }}
         </button>
       </footer>
     </form>
@@ -897,45 +1112,70 @@
 
   <app-workspace-drawer
     [open]="showCategoryForm()"
-    title="Add category"
-    description="Create a category for organizing products."
+    title="Add product category"
+    description="Create a category to organize products in your business catalogue."
+    eyebrow="CATALOGUE TAXONOMY"
     (closed)="closeCategoryForm()"
   >
-    <form class="category-drawer-form" (ngSubmit)="addCategory()">
-      <label
-        >Category name<input
+    <form class="bbg-drawer-form" (ngSubmit)="addCategory()">
+      <label class="bbg-field">
+        <span class="bbg-field-label">Category name <span class="bbg-required">*</span></span>
+        <input
           name="categoryName"
           [(ngModel)]="categoryName"
           maxlength="120"
           required
-          placeholder="e.g. Office furniture"
-      /></label>
-      <label
-        >Description <span class="optional">(optional)</span
-        ><textarea
+          placeholder="e.g. Office Furniture"
+        />
+      </label>
+      <label class="bbg-field">
+        <span class="bbg-field-label">Description <span class="bbg-optional">(Optional)</span></span>
+        <textarea
           name="categoryDescription"
           [(ngModel)]="categoryDescription"
           maxlength="500"
           rows="4"
-          placeholder="Short description"
+          placeholder="Short summary of products in this category"
         ></textarea>
       </label>
       @if (error()) {
-        <p class="form-error" role="alert">{{ error() }}</p>
+        <p class="bbg-drawer-alert error" role="alert">{{ error() }}</p>
       }
-      <footer>
-        <button type="button" class="secondary-button" (click)="closeCategoryForm()">Cancel</button
-        ><button
-          class="primary-button"
+      <footer class="bbg-drawer-footer">
+        <button type="button" class="bbg-btn-secondary" (click)="closeCategoryForm()" [disabled]="savingCategory()">
+          Cancel
+        </button>
+        <button
+          class="bbg-btn-primary"
           type="submit"
           [disabled]="savingCategory() || !categoryName.trim()"
         >
-          {{ savingCategory() ? 'Adding…' : 'Add category' }}
+          {{ savingCategory() ? 'Adding…' : 'Create Category' }}
         </button>
       </footer>
     </form>
   </app-workspace-drawer>
-  @if (notice()) {
-    <div class="toast" role="status">{{ notice() }}</div>
+
+  @if (lightboxMedia(); as media) {
+    <div
+      class="bbg-lightbox-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Enlarged product image"
+      (click)="closeLightbox()"
+    >
+      <div class="bbg-lightbox-inner" (click)="$event.stopPropagation()">
+        <button
+          type="button"
+          class="bbg-lightbox-close"
+          aria-label="Close image preview"
+          (click)="closeLightbox()"
+        >
+          ×
+        </button>
+        <img [src]="media.url" [alt]="media.caption" />
+        <span class="bbg-lightbox-caption">{{ media.caption }}</span>
+      </div>
+    </div>
   }
 </main>

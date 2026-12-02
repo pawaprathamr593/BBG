@@ -92,6 +92,157 @@ final readonly class AdminDao
         return $resArr;
     }
 
+    public function getAdminBusinesses(ConnectionInterface $db, array $filters, int $limit, int $offset): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        [$whereSql, $params] = $this->buildAdminBusinessWhere($filters);
+        $params[':limit'] = $limit;
+        $params[':offset'] = $offset;
+
+        $sortMap = [
+            'created_on' => 'bp.created_on',
+            'updated_on' => 'GREATEST(bp.updated_on, t.updated_on)',
+            'business_name' => 'bp.business_name',
+            'approved_on' => 'bp.approved_on',
+            'approval_status' => 'bp.approval_status',
+            'tenant_status' => 't.tenant_status',
+        ];
+        $sortBy = $sortMap[$filters['sort_by'] ?? 'created_on'] ?? 'bp.created_on';
+        $sortDir = strtoupper((string) ($filters['sort_dir'] ?? 'DESC')) === 'ASC' ? 'ASC' : 'DESC';
+
+        return $this->many($db, "SELECT bp.id AS business_id, bp.tenant_id, t.tenant_code, t.tenant_name,
+            t.tenant_type, t.tenant_status, bp.business_name, bp.business_slug, bp.business_description,
+            bp.primary_category_id, c.category_name, bp.business_phone, bp.whatsapp_number, bp.business_email,
+            bp.logo_path, bp.cover_image_path, bp.city, bp.state, bp.country_code,
+            bp.approval_status, bp.approved_by, bp.approved_on, bp.rejection_reason,
+            bp.publication_status, bp.created_on, GREATEST(bp.updated_on, t.updated_on) AS updated_on,
+            u.full_name AS owner_name, u.email AS owner_email, u.mobile AS owner_mobile,
+            approver.full_name AS approved_by_name,
+            (SELECT p.plan_name FROM TENANT_SUBSCRIPTIONS ts
+                INNER JOIN PLANS p ON p.id = ts.plan_id
+                WHERE ts.tenant_id = bp.tenant_id AND ts.status = 'A'
+                ORDER BY FIELD(ts.subscription_status, 'ACTIVE', 'PENDING', 'REJECTED', 'EXPIRED', 'CANCELLED'),
+                    ts.created_on DESC, ts.id DESC
+                LIMIT 1) AS latest_plan_name,
+            (SELECT CASE
+                    WHEN ts.subscription_status = 'ACTIVE' AND ts.ends_on < CURRENT_TIMESTAMP AND CURRENT_TIMESTAMP <= DATE_ADD(ts.ends_on, INTERVAL 2 DAY) THEN 'GRACE_PERIOD'
+                    WHEN ts.subscription_status = 'ACTIVE' AND ts.ends_on < CURRENT_TIMESTAMP THEN 'EXPIRED'
+                    ELSE ts.subscription_status
+                END
+                FROM TENANT_SUBSCRIPTIONS ts
+                WHERE ts.tenant_id = bp.tenant_id AND ts.status = 'A'
+                ORDER BY FIELD(ts.subscription_status, 'ACTIVE', 'PENDING', 'REJECTED', 'EXPIRED', 'CANCELLED'),
+                    ts.created_on DESC, ts.id DESC
+                LIMIT 1) AS latest_subscription_status
+            FROM BUSINESS_PROFILES bp
+            INNER JOIN TENANTS t ON t.id = bp.tenant_id AND t.status = 'A'
+            LEFT JOIN USERS u ON u.id = bp.created_by AND u.status = 'A'
+            LEFT JOIN USERS approver ON approver.id = bp.approved_by AND approver.status = 'A'
+            LEFT JOIN CATEGORIES c ON c.id = bp.primary_category_id AND c.status = 'A'
+            WHERE {$whereSql}
+            ORDER BY {$sortBy} {$sortDir}, bp.id DESC
+            LIMIT :limit OFFSET :offset", $params, 'getAdminBusinesses');
+    }
+
+    public function countAdminBusinesses(ConnectionInterface $db, array $filters): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        [$whereSql, $params] = $this->buildAdminBusinessWhere($filters);
+
+        return $this->one($db, "SELECT COUNT(*) AS total
+            FROM BUSINESS_PROFILES bp
+            INNER JOIN TENANTS t ON t.id = bp.tenant_id AND t.status = 'A'
+            LEFT JOIN USERS u ON u.id = bp.created_by AND u.status = 'A'
+            LEFT JOIN CATEGORIES c ON c.id = bp.primary_category_id AND c.status = 'A'
+            WHERE {$whereSql}", $params, 'countAdminBusinesses');
+    }
+
+    public function getAdminBusinessStatusCounts(ConnectionInterface $db): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        return $this->one($db, "SELECT
+            COUNT(*) AS total_all,
+            SUM(CASE WHEN bp.approval_status = 'PENDING' THEN 1 ELSE 0 END) AS total_pending,
+            SUM(CASE WHEN bp.approval_status = 'APPROVED' AND t.tenant_status = 'ACTIVE' THEN 1 ELSE 0 END) AS total_active,
+            SUM(CASE WHEN bp.approval_status = 'APPROVED' THEN 1 ELSE 0 END) AS total_approved,
+            SUM(CASE WHEN bp.approval_status = 'REJECTED' THEN 1 ELSE 0 END) AS total_rejected,
+            SUM(CASE WHEN t.tenant_status IN ('TERMINATED', 'SUSPENDED') THEN 1 ELSE 0 END) AS total_terminated,
+            SUM(CASE WHEN bp.approval_status = 'DRAFT' THEN 1 ELSE 0 END) AS total_draft
+            FROM BUSINESS_PROFILES bp
+            INNER JOIN TENANTS t ON t.id = bp.tenant_id AND t.status = 'A'
+            WHERE bp.status = 'A'", [], 'getAdminBusinessStatusCounts');
+    }
+
+    private function buildAdminBusinessWhere(array $filters): array
+    {
+        $clauses = ["bp.status = 'A'", "t.status = 'A'"];
+        $params = [];
+
+        $status = strtoupper(trim((string) ($filters['status'] ?? 'ALL')));
+        if ($status === 'PENDING') {
+            $clauses[] = "bp.approval_status = 'PENDING'";
+        } elseif ($status === 'ACTIVE') {
+            $clauses[] = "bp.approval_status = 'APPROVED' AND t.tenant_status = 'ACTIVE'";
+        } elseif ($status === 'APPROVED') {
+            $clauses[] = "bp.approval_status = 'APPROVED'";
+        } elseif ($status === 'REJECTED') {
+            $clauses[] = "bp.approval_status = 'REJECTED'";
+        } elseif ($status === 'TERMINATED') {
+            $clauses[] = "t.tenant_status IN ('TERMINATED', 'SUSPENDED')";
+        } elseif ($status === 'DRAFT') {
+            $clauses[] = "bp.approval_status = 'DRAFT'";
+        }
+
+        $approvalStatus = strtoupper(trim((string) ($filters['approval_status'] ?? '')));
+        if (in_array($approvalStatus, ['DRAFT', 'PENDING', 'APPROVED', 'REJECTED'], true)) {
+            $clauses[] = 'bp.approval_status = :approval_status';
+            $params[':approval_status'] = $approvalStatus;
+        }
+
+        $tenantStatus = strtoupper(trim((string) ($filters['tenant_status'] ?? '')));
+        if (in_array($tenantStatus, ['PENDING', 'ACTIVE', 'TERMINATED', 'SUSPENDED'], true)) {
+            $clauses[] = 't.tenant_status = :tenant_status';
+            $params[':tenant_status'] = $tenantStatus;
+        }
+
+        $search = trim((string) ($filters['search'] ?? ''));
+        if ($search !== '') {
+            $like = '%' . $search . '%';
+            $clauses[] = '(bp.business_name LIKE :search OR bp.business_slug LIKE :search OR t.tenant_code LIKE :search OR t.tenant_name LIKE :search OR u.full_name LIKE :search OR u.email LIKE :search OR u.mobile LIKE :search OR bp.business_email LIKE :search OR bp.business_phone LIKE :search OR bp.city LIKE :search OR bp.state LIKE :search)';
+            $params[':search'] = $like;
+        }
+
+        $categoryId = (int) ($filters['category_id'] ?? 0);
+        if ($categoryId > 0) {
+            $clauses[] = 'bp.primary_category_id = :category_id';
+            $params[':category_id'] = $categoryId;
+        }
+
+        $registeredFrom = trim((string) ($filters['registered_from'] ?? ''));
+        if ($registeredFrom !== '') {
+            $clauses[] = 'bp.created_on >= :registered_from';
+            $params[':registered_from'] = $registeredFrom . ' 00:00:00';
+        }
+        $registeredTo = trim((string) ($filters['registered_to'] ?? ''));
+        if ($registeredTo !== '') {
+            $clauses[] = 'bp.created_on <= :registered_to';
+            $params[':registered_to'] = $registeredTo . ' 23:59:59';
+        }
+
+        $statusFrom = trim((string) ($filters['status_from'] ?? ''));
+        if ($statusFrom !== '') {
+            $clauses[] = 'COALESCE(bp.approved_on, GREATEST(bp.updated_on, t.updated_on)) >= :status_from';
+            $params[':status_from'] = $statusFrom . ' 00:00:00';
+        }
+        $statusTo = trim((string) ($filters['status_to'] ?? ''));
+        if ($statusTo !== '') {
+            $clauses[] = 'COALESCE(bp.approved_on, GREATEST(bp.updated_on, t.updated_on)) <= :status_to';
+            $params[':status_to'] = $statusTo . ' 23:59:59';
+        }
+
+        return [implode(' AND ', $clauses), $params];
+    }
+
     public function getPendingBusinesses(ConnectionInterface $db, int $limit, int $offset): array
     {
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
@@ -128,14 +279,137 @@ final readonly class AdminDao
     {
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
         return $this->one($db, "SELECT bp.*, t.tenant_code, t.tenant_name, t.tenant_type, t.tenant_status,
+            t.updated_on AS tenant_updated_on,
             u.full_name AS owner_name, u.email AS owner_email, u.mobile AS owner_mobile,
-            c.category_name
+            approver.full_name AS approved_by_name,
+            c.category_name,
+            ss.storefront_title, ss.storefront_status, ss.show_prices, ss.accept_online_orders, ss.whatsapp_enabled
             FROM BUSINESS_PROFILES bp
             INNER JOIN TENANTS t ON t.id = bp.tenant_id AND t.status = 'A'
             LEFT JOIN USERS u ON u.id = bp.created_by AND u.status = 'A'
+            LEFT JOIN USERS approver ON approver.id = bp.approved_by AND approver.status = 'A'
             LEFT JOIN CATEGORIES c ON c.id = bp.primary_category_id AND c.status = 'A'
+            LEFT JOIN STOREFRONT_SETTINGS ss ON ss.tenant_id = bp.tenant_id AND ss.status = 'A'
             WHERE bp.id = :id AND bp.status = 'A' LIMIT 1",
             [':id' => $businessId], 'getBusinessForReview');
+    }
+
+    public function getLatestBusinessSubscriptionSummary(ConnectionInterface $db, int $tenantId): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        return $this->one($db, "SELECT ts.id AS subscription_id, ts.plan_id, p.plan_code, p.plan_name,
+            p.billing_cycle, ts.amount, ts.currency, ts.bcn, ts.starts_on, ts.ends_on,
+            ts.approved_on, ts.created_on,
+            CASE
+                WHEN ts.subscription_status = 'ACTIVE' AND ts.ends_on < CURRENT_TIMESTAMP AND CURRENT_TIMESTAMP <= DATE_ADD(ts.ends_on, INTERVAL 2 DAY) THEN 'GRACE_PERIOD'
+                WHEN ts.subscription_status = 'ACTIVE' AND ts.ends_on < CURRENT_TIMESTAMP THEN 'EXPIRED'
+                ELSE ts.subscription_status
+            END AS subscription_status,
+            ts.subscription_status AS raw_subscription_status
+            FROM TENANT_SUBSCRIPTIONS ts
+            INNER JOIN PLANS p ON p.id = ts.plan_id
+            WHERE ts.tenant_id = :tenant_id AND ts.status = 'A'
+            ORDER BY FIELD(ts.subscription_status, 'ACTIVE', 'PENDING', 'REJECTED', 'EXPIRED', 'CANCELLED'),
+                ts.created_on DESC, ts.id DESC
+            LIMIT 1", [':tenant_id' => $tenantId], 'getLatestBusinessSubscriptionSummary');
+    }
+
+    public function setBusinessTenantStatus(
+        ConnectionInterface $db,
+        int $businessId,
+        int $tenantId,
+        int $adminId,
+        string $newTenantStatus,
+        array $allowedCurrentTenantStatuses,
+    ): array {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        if ($allowedCurrentTenantStatuses === []) {
+            $resArr['msgArr'][] = 'Invalid business operational status transition.';
+            return $resArr;
+        }
+        try {
+            $placeholders = [];
+            $params = [
+                ':new_status' => $newTenantStatus,
+                ':admin_id' => $adminId,
+                ':tenant_id' => $tenantId,
+            ];
+            foreach (array_values($allowedCurrentTenantStatuses) as $idx => $status) {
+                $key = ':allowed_' . $idx;
+                $placeholders[] = $key;
+                $params[$key] = $status;
+            }
+            $inList = implode(', ', $placeholders);
+            $affected = $db->createCommand("UPDATE TENANTS
+                SET tenant_status = :new_status,
+                    updated_by = :admin_id,
+                    updated_on = CURRENT_TIMESTAMP
+                WHERE id = :tenant_id
+                    AND tenant_status IN ({$inList})
+                    AND status = 'A'", $params)->execute();
+            if ($affected !== 1) {
+                $resArr['msgArr'][] = 'Business operational status changed or cannot be transitioned from its current state.';
+                return $resArr;
+            }
+            $resArr['status'] = 'SUCCESS';
+            $resArr['data'] = [
+                'business_id' => $businessId,
+                'tenant_id' => $tenantId,
+                'tenant_status' => $newTenantStatus,
+            ];
+        } catch (Throwable $exception) {
+            return $this->error('setBusinessTenantStatus', $exception);
+        }
+        return $resArr;
+    }
+
+    public function recordBusinessAuditLog(
+        ConnectionInterface $db,
+        int $tenantId,
+        int $businessId,
+        int $adminId,
+        string $actionType,
+        array $oldValues,
+        array $newValues,
+    ): array {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        try {
+            $db->createCommand("INSERT INTO AUDIT_LOGS
+                (tenant_id, user_id, module_code, entity_name, entity_id, action_type,
+                 old_values, new_values, occurred_on, status, created_by, updated_by)
+                VALUES (:tenant_id, :user_id, 'BUSINESS', 'BUSINESS_PROFILES', :entity_id, :action_type,
+                 :old_values, :new_values, CURRENT_TIMESTAMP, 'A', :created_by, :updated_by)",
+                [
+                    ':tenant_id' => $tenantId,
+                    ':user_id' => $adminId,
+                    ':entity_id' => $businessId,
+                    ':action_type' => $actionType,
+                    ':old_values' => json_encode($oldValues, JSON_UNESCAPED_SLASHES),
+                    ':new_values' => json_encode($newValues, JSON_UNESCAPED_SLASHES),
+                    ':created_by' => $adminId,
+                    ':updated_by' => $adminId,
+                ])->execute();
+            $resArr['status'] = 'SUCCESS';
+            $resArr['data'] = ['id' => (int) $db->getLastInsertID()];
+        } catch (Throwable $exception) {
+            return $this->error('recordBusinessAuditLog', $exception);
+        }
+        return $resArr;
+    }
+
+    public function getBusinessAuditHistory(ConnectionInterface $db, int $businessId, int $limit = 30): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        return $this->many($db, "SELECT al.id, al.action_type, al.old_values, al.new_values,
+            al.occurred_on, u.full_name AS actor_name, u.email AS actor_email
+            FROM AUDIT_LOGS al
+            LEFT JOIN USERS u ON u.id = al.user_id AND u.status = 'A'
+            WHERE al.entity_name = 'BUSINESS_PROFILES'
+                AND al.entity_id = :business_id
+                AND al.status = 'A'
+            ORDER BY al.occurred_on DESC, al.id DESC
+            LIMIT :limit",
+            [':business_id' => $businessId, ':limit' => $limit], 'getBusinessAuditHistory');
     }
 
     public function setBusinessApproval(ConnectionInterface $db, int $businessId, int $tenantId, int $adminId, string $newStatus, ?string $reason): array
@@ -168,6 +442,209 @@ final readonly class AdminDao
             return $this->error('setBusinessApproval', $exception);
         }
         return $resArr;
+    }
+
+    public function getAdminSubscriptions(ConnectionInterface $db, array $filters, int $limit, int $offset): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        [$whereSql, $params] = $this->buildAdminSubscriptionWhere($filters);
+        $params[':limit'] = $limit;
+        $params[':offset'] = $offset;
+
+        return $this->many($db, "SELECT ts.id AS subscription_id, ts.tenant_id, t.tenant_code, t.tenant_name,
+            bp.id AS business_id, COALESCE(bp.business_name, t.tenant_name) AS business_name,
+            owner_u.id AS owner_user_id, owner_u.full_name AS owner_name, owner_u.email AS owner_email,
+            ts.plan_id, p.plan_code, p.plan_name, p.billing_cycle, ts.upgrade_from_subscription_id,
+            CASE
+                WHEN ts.upgrade_from_subscription_id IS NULL THEN 'INITIAL'
+                WHEN prev_ts.plan_id = ts.plan_id THEN 'RENEWAL'
+                ELSE 'UPGRADE'
+            END AS request_type,
+            CASE
+                WHEN ts.subscription_status = 'ACTIVE' AND ts.ends_on < CURRENT_TIMESTAMP AND CURRENT_TIMESTAMP <= DATE_ADD(ts.ends_on, INTERVAL 2 DAY) THEN 'GRACE_PERIOD'
+                WHEN ts.subscription_status = 'ACTIVE' AND ts.ends_on < CURRENT_TIMESTAMP THEN 'EXPIRED'
+                ELSE ts.subscription_status
+            END AS subscription_status,
+            ts.subscription_status AS raw_subscription_status,
+            ts.amount, ts.currency, ts.bcn, ts.starts_on, ts.ends_on,
+            ts.approved_on, ts.approval_reason, ts.rejection_reason, ts.created_on, ts.updated_on,
+            proof.id AS proof_id, proof.payment_reference, proof.submitted_on,
+            proof.review_status AS latest_proof_review_status,
+            (SELECT COUNT(*) FROM SUBSCRIPTION_PAYMENT_PROOFS sp
+                WHERE sp.tenant_id = ts.tenant_id AND sp.subscription_id = ts.id AND sp.status = 'A') AS proof_count,
+            (SELECT COUNT(*) FROM TENANT_SUBSCRIPTION_REVIEW_ATTACHMENTS att
+                WHERE att.tenant_id = ts.tenant_id AND att.subscription_id = ts.id AND att.status = 'A') AS attachment_count,
+            CASE
+                WHEN EXISTS (
+                    SELECT 1 FROM TENANT_SUBSCRIPTION_REVIEW_HISTORY rh
+                    WHERE rh.tenant_id = ts.tenant_id AND rh.subscription_id = ts.id
+                        AND rh.decision IN ('REJECTED', 'RESUBMITTED') AND rh.status = 'A'
+                ) OR (
+                    SELECT COUNT(*) FROM SUBSCRIPTION_PAYMENT_PROOFS sp2
+                    WHERE sp2.tenant_id = ts.tenant_id AND sp2.subscription_id = ts.id AND sp2.status = 'A'
+                ) > 1 THEN 1
+                ELSE 0
+            END AS is_resubmission,
+            COALESCE(latest_review.reviewed_on, ts.approved_on) AS reviewed_on,
+            latest_review.decision AS latest_decision
+            FROM TENANT_SUBSCRIPTIONS ts
+            INNER JOIN TENANTS t ON t.id = ts.tenant_id AND t.status = 'A'
+            LEFT JOIN BUSINESS_PROFILES bp ON bp.tenant_id = ts.tenant_id AND bp.status = 'A'
+            LEFT JOIN USERS owner_u ON owner_u.id = COALESCE(bp.created_by, ts.created_by) AND owner_u.status = 'A'
+            INNER JOIN PLANS p ON p.id = ts.plan_id AND p.status = 'A'
+            LEFT JOIN TENANT_SUBSCRIPTIONS prev_ts
+                ON prev_ts.id = ts.upgrade_from_subscription_id AND prev_ts.tenant_id = ts.tenant_id
+            LEFT JOIN SUBSCRIPTION_PAYMENT_PROOFS proof ON proof.id = (
+                SELECT MAX(proof_latest.id) FROM SUBSCRIPTION_PAYMENT_PROOFS proof_latest
+                WHERE proof_latest.subscription_id = ts.id AND proof_latest.tenant_id = ts.tenant_id
+                    AND proof_latest.status = 'A'
+            )
+            LEFT JOIN TENANT_SUBSCRIPTION_REVIEW_HISTORY latest_review ON latest_review.id = (
+                SELECT MAX(rh_latest.id) FROM TENANT_SUBSCRIPTION_REVIEW_HISTORY rh_latest
+                WHERE rh_latest.subscription_id = ts.id AND rh_latest.tenant_id = ts.tenant_id
+                    AND rh_latest.status = 'A'
+            )
+            " . $whereSql . "
+            ORDER BY CASE
+                WHEN ts.subscription_status = 'PENDING' THEN 0
+                WHEN ts.subscription_status = 'REJECTED' THEN 1
+                WHEN ts.subscription_status = 'ACTIVE' THEN 2
+                ELSE 3
+            END ASC, ts.updated_on DESC, ts.id DESC
+            LIMIT :limit OFFSET :offset",
+            $params,
+            'getAdminSubscriptions',
+        );
+    }
+
+    public function countAdminSubscriptions(ConnectionInterface $db, array $filters): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        [$whereSql, $params] = $this->buildAdminSubscriptionWhere($filters);
+
+        return $this->one($db, "SELECT COUNT(*) AS total
+            FROM TENANT_SUBSCRIPTIONS ts
+            INNER JOIN TENANTS t ON t.id = ts.tenant_id AND t.status = 'A'
+            LEFT JOIN BUSINESS_PROFILES bp ON bp.tenant_id = ts.tenant_id AND bp.status = 'A'
+            LEFT JOIN USERS owner_u ON owner_u.id = COALESCE(bp.created_by, ts.created_by) AND owner_u.status = 'A'
+            INNER JOIN PLANS p ON p.id = ts.plan_id AND p.status = 'A'
+            LEFT JOIN SUBSCRIPTION_PAYMENT_PROOFS proof ON proof.id = (
+                SELECT MAX(proof_latest.id) FROM SUBSCRIPTION_PAYMENT_PROOFS proof_latest
+                WHERE proof_latest.subscription_id = ts.id AND proof_latest.tenant_id = ts.tenant_id
+                    AND proof_latest.status = 'A'
+            )
+            LEFT JOIN TENANT_SUBSCRIPTION_REVIEW_HISTORY latest_review ON latest_review.id = (
+                SELECT MAX(rh_latest.id) FROM TENANT_SUBSCRIPTION_REVIEW_HISTORY rh_latest
+                WHERE rh_latest.subscription_id = ts.id AND rh_latest.tenant_id = ts.tenant_id
+                    AND rh_latest.status = 'A'
+            )
+            " . $whereSql,
+            $params,
+            'countAdminSubscriptions',
+        );
+    }
+
+    private function buildAdminSubscriptionWhere(array $filters): array
+    {
+        $clauses = ["ts.status = 'A'"];
+        $params = [];
+
+        $status = strtoupper(trim((string) ($filters['status'] ?? 'ALL')));
+        switch ($status) {
+            case 'PENDING':
+                $clauses[] = "ts.subscription_status = 'PENDING'";
+                break;
+            case 'RESUBMITTED':
+                $clauses[] = "ts.subscription_status = 'PENDING' AND (
+                    EXISTS (
+                        SELECT 1 FROM TENANT_SUBSCRIPTION_REVIEW_HISTORY rh
+                        WHERE rh.tenant_id = ts.tenant_id AND rh.subscription_id = ts.id
+                            AND rh.decision IN ('REJECTED', 'RESUBMITTED') AND rh.status = 'A'
+                    ) OR (
+                        SELECT COUNT(*) FROM SUBSCRIPTION_PAYMENT_PROOFS sp
+                        WHERE sp.tenant_id = ts.tenant_id AND sp.subscription_id = ts.id AND sp.status = 'A'
+                    ) > 1
+                )";
+                break;
+            case 'ACTIVE':
+                $clauses[] = "ts.subscription_status = 'ACTIVE' AND (ts.ends_on IS NULL OR ts.ends_on >= CURRENT_TIMESTAMP)";
+                break;
+            case 'GRACE_PERIOD':
+                $clauses[] = "ts.subscription_status = 'ACTIVE' AND ts.ends_on < CURRENT_TIMESTAMP AND CURRENT_TIMESTAMP <= DATE_ADD(ts.ends_on, INTERVAL 2 DAY)";
+                break;
+            case 'EXPIRED':
+                $clauses[] = "(ts.subscription_status = 'EXPIRED' OR (ts.subscription_status = 'ACTIVE' AND ts.ends_on < CURRENT_TIMESTAMP AND CURRENT_TIMESTAMP > DATE_ADD(ts.ends_on, INTERVAL 2 DAY)))";
+                break;
+            case 'REJECTED':
+                $clauses[] = "ts.subscription_status = 'REJECTED'";
+                break;
+            case 'CANCELLED':
+                $clauses[] = "ts.subscription_status = 'CANCELLED'";
+                break;
+            default:
+                break;
+        }
+
+        $search = trim((string) ($filters['search'] ?? ''));
+        if ($search !== '') {
+            $clauses[] = "(
+                COALESCE(bp.business_name, t.tenant_name) LIKE :search
+                OR t.tenant_code LIKE :search_code
+                OR COALESCE(ts.bcn, '') LIKE :search_bcn
+                OR COALESCE(owner_u.full_name, '') LIKE :search_owner
+                OR COALESCE(owner_u.email, '') LIKE :search_email
+            )";
+            $like = '%' . $search . '%';
+            $params[':search'] = $like;
+            $params[':search_code'] = $like;
+            $params[':search_bcn'] = $like;
+            $params[':search_owner'] = $like;
+            $params[':search_email'] = $like;
+        }
+
+        $tenantIdent = trim((string) ($filters['tenant_identifier'] ?? ''));
+        if ($tenantIdent !== '') {
+            if (ctype_digit($tenantIdent) && (int) $tenantIdent > 0) {
+                $clauses[] = '(ts.tenant_id = :tenant_exact_id OR t.tenant_code LIKE :tenant_ident)';
+                $params[':tenant_exact_id'] = (int) $tenantIdent;
+                $params[':tenant_ident'] = '%' . $tenantIdent . '%';
+            } else {
+                $clauses[] = 't.tenant_code LIKE :tenant_ident';
+                $params[':tenant_ident'] = '%' . $tenantIdent . '%';
+            }
+        }
+
+        $planId = isset($filters['plan_id']) ? (int) $filters['plan_id'] : 0;
+        if ($planId > 0) {
+            $clauses[] = 'ts.plan_id = :plan_id';
+            $params[':plan_id'] = $planId;
+        }
+
+        $submittedFrom = trim((string) ($filters['submitted_from'] ?? ''));
+        if ($submittedFrom !== '') {
+            $clauses[] = 'COALESCE(proof.submitted_on, ts.created_on) >= :submitted_from';
+            $params[':submitted_from'] = $submittedFrom . ' 00:00:00';
+        }
+
+        $submittedTo = trim((string) ($filters['submitted_to'] ?? ''));
+        if ($submittedTo !== '') {
+            $clauses[] = 'COALESCE(proof.submitted_on, ts.created_on) <= :submitted_to';
+            $params[':submitted_to'] = $submittedTo . ' 23:59:59';
+        }
+
+        $reviewedFrom = trim((string) ($filters['reviewed_from'] ?? ''));
+        if ($reviewedFrom !== '') {
+            $clauses[] = 'COALESCE(latest_review.reviewed_on, ts.approved_on) >= :reviewed_from';
+            $params[':reviewed_from'] = $reviewedFrom . ' 00:00:00';
+        }
+
+        $reviewedTo = trim((string) ($filters['reviewed_to'] ?? ''));
+        if ($reviewedTo !== '') {
+            $clauses[] = 'COALESCE(latest_review.reviewed_on, ts.approved_on) <= :reviewed_to';
+            $params[':reviewed_to'] = $reviewedTo . ' 23:59:59';
+        }
+
+        return ['WHERE ' . implode(' AND ', $clauses), $params];
     }
 
     public function getPendingSubscriptions(ConnectionInterface $db, int $limit, int $offset): array
@@ -214,11 +691,29 @@ final readonly class AdminDao
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
         return $this->one($db, "SELECT ts.*, t.tenant_name, p.plan_code, p.plan_name, p.billing_cycle,
             p.description AS plan_description, t.tenant_code, t.tenant_type, t.tenant_status,
-            bp.business_name, bp.business_slug, bp.business_description, bp.primary_category_id,
+            bp.id AS business_id, bp.business_name, bp.business_slug, bp.business_description, bp.primary_category_id,
             bp.business_email, bp.business_phone, bp.whatsapp_number, bp.logo_path, bp.cover_image_path,
             bp.address_line_1, bp.address_line_2, bp.city, bp.state, bp.postal_code, bp.country_code,
             bp.latitude, bp.longitude, bp.approval_status AS business_approval_status,
             bp.publication_status AS business_publication_status, bp.rejection_reason AS business_rejection_reason,
+            owner_u.id AS owner_user_id, owner_u.full_name AS owner_name,
+            owner_u.email AS owner_email, owner_u.mobile AS owner_mobile,
+            CASE
+                WHEN ts.upgrade_from_subscription_id IS NULL THEN 'INITIAL'
+                WHEN prev_ts.plan_id = ts.plan_id THEN 'RENEWAL'
+                ELSE 'UPGRADE'
+            END AS request_type,
+            CASE
+                WHEN EXISTS (
+                    SELECT 1 FROM TENANT_SUBSCRIPTION_REVIEW_HISTORY rh
+                    WHERE rh.tenant_id = ts.tenant_id AND rh.subscription_id = ts.id
+                        AND rh.decision IN ('REJECTED', 'RESUBMITTED') AND rh.status = 'A'
+                ) OR (
+                    SELECT COUNT(*) FROM SUBSCRIPTION_PAYMENT_PROOFS sp2
+                    WHERE sp2.tenant_id = ts.tenant_id AND sp2.subscription_id = ts.id AND sp2.status = 'A'
+                ) > 1 THEN 1
+                ELSE 0
+            END AS is_resubmission,
             instructions.config_version AS payment_qr_version, instructions.payee_name AS payment_payee_name,
             instructions.upi_id AS payment_upi_id, instructions.qr_file_path AS payment_qr_file_path,
             instructions.payment_instructions
@@ -226,11 +721,126 @@ final readonly class AdminDao
             INNER JOIN TENANTS t ON t.id = ts.tenant_id AND t.status = 'A'
             INNER JOIN PLANS p ON p.id = ts.plan_id AND p.status = 'A'
             LEFT JOIN BUSINESS_PROFILES bp ON bp.tenant_id = ts.tenant_id AND bp.status = 'A'
+            LEFT JOIN USERS owner_u ON owner_u.id = COALESCE(bp.created_by, ts.created_by) AND owner_u.status = 'A'
+            LEFT JOIN TENANT_SUBSCRIPTIONS prev_ts
+                ON prev_ts.id = ts.upgrade_from_subscription_id AND prev_ts.tenant_id = ts.tenant_id
             LEFT JOIN TENANT_SUBSCRIPTION_PAYMENT_INSTRUCTIONS instructions
                 ON instructions.tenant_id = ts.tenant_id AND instructions.subscription_id = ts.id
                 AND instructions.status = 'A'
             WHERE ts.id = :id AND ts.status = 'A' LIMIT 1",
             [':id' => $subscriptionId], 'getSubscriptionForReview');
+    }
+
+    public function getSubscriptionComparisonContext(
+        ConnectionInterface $db,
+        int $tenantId,
+        int $excludeSubscriptionId,
+        ?int $upgradeFromSubscriptionId = null,
+    ): array {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        if ($upgradeFromSubscriptionId !== null) {
+            $replaced = $this->one($db, "SELECT ts.id, ts.plan_id, p.plan_code, p.plan_name, p.billing_cycle,
+                ts.subscription_status, ts.amount, ts.currency, ts.bcn, ts.starts_on, ts.ends_on
+                FROM TENANT_SUBSCRIPTIONS ts
+                INNER JOIN PLANS p ON p.id = ts.plan_id AND p.status = 'A'
+                WHERE ts.id = :id AND ts.tenant_id = :tenant_id AND ts.status = 'A' LIMIT 1",
+                [':id' => $upgradeFromSubscriptionId, ':tenant_id' => $tenantId],
+                'getSubscriptionComparisonContext');
+            if ($replaced['status'] === 'SUCCESS' && $replaced['data'] !== []) {
+                return $replaced;
+            }
+        }
+        return $this->one($db, "SELECT ts.id, ts.plan_id, p.plan_code, p.plan_name, p.billing_cycle,
+            ts.subscription_status, ts.amount, ts.currency, ts.bcn, ts.starts_on, ts.ends_on
+            FROM TENANT_SUBSCRIPTIONS ts
+            INNER JOIN PLANS p ON p.id = ts.plan_id AND p.status = 'A'
+            WHERE ts.tenant_id = :tenant_id AND ts.id <> :exclude_id
+                AND ts.subscription_status IN ('ACTIVE', 'EXPIRED') AND ts.status = 'A'
+            ORDER BY CASE WHEN ts.subscription_status = 'ACTIVE' THEN 0 ELSE 1 END ASC, ts.id DESC
+            LIMIT 1",
+            [':tenant_id' => $tenantId, ':exclude_id' => $excludeSubscriptionId],
+            'getSubscriptionComparisonContext');
+    }
+
+    public function getSubscriptionReviewAttachments(ConnectionInterface $db, int $tenantId, int $subscriptionId): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        return $this->many($db, "SELECT a.id, a.tenant_id, a.subscription_id, a.review_history_id,
+            a.original_file_name, a.file_path, a.mime_type, a.file_size_bytes, a.attachment_note,
+            a.uploaded_by, u.full_name AS uploader_name, a.uploaded_on
+            FROM TENANT_SUBSCRIPTION_REVIEW_ATTACHMENTS a
+            LEFT JOIN USERS u ON u.id = a.uploaded_by AND u.status = 'A'
+            WHERE a.tenant_id = :tenant_id AND a.subscription_id = :subscription_id AND a.status = 'A'
+            ORDER BY a.uploaded_on DESC, a.id DESC",
+            [':tenant_id' => $tenantId, ':subscription_id' => $subscriptionId],
+            'getSubscriptionReviewAttachments');
+    }
+
+    public function insertSubscriptionReviewAttachment(
+        ConnectionInterface $db,
+        int $tenantId,
+        int $subscriptionId,
+        ?int $reviewHistoryId,
+        string $originalFileName,
+        string $filePath,
+        string $mimeType,
+        int $fileSizeBytes,
+        ?string $attachmentNote,
+        int $adminId,
+    ): array {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        try {
+            $db->createCommand("INSERT INTO TENANT_SUBSCRIPTION_REVIEW_ATTACHMENTS
+                (tenant_id, subscription_id, review_history_id, original_file_name, file_path,
+                 mime_type, file_size_bytes, attachment_note, uploaded_by, uploaded_on,
+                 status, created_by, updated_by)
+                VALUES (:tenant_id, :subscription_id, :history_id, :file_name, :file_path,
+                 :mime_type, :file_size, :note, :admin_id, CURRENT_TIMESTAMP,
+                 'A', :admin_id, :admin_id)",
+                [
+                    ':tenant_id' => $tenantId,
+                    ':subscription_id' => $subscriptionId,
+                    ':history_id' => $reviewHistoryId,
+                    ':file_name' => $originalFileName,
+                    ':file_path' => $filePath,
+                    ':mime_type' => $mimeType,
+                    ':file_size' => $fileSizeBytes,
+                    ':note' => $attachmentNote,
+                    ':admin_id' => $adminId,
+                ])->execute();
+            $id = (int) $db->getLastInsertId();
+            $resArr['status'] = 'SUCCESS';
+            $resArr['data'] = ['id' => $id];
+        } catch (Throwable $exception) {
+            return $this->error('insertSubscriptionReviewAttachment', $exception);
+        }
+        return $resArr;
+    }
+
+    public function linkReviewAttachmentsToHistory(
+        ConnectionInterface $db,
+        int $tenantId,
+        int $subscriptionId,
+        int $reviewHistoryId,
+        int $adminId,
+    ): array {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        try {
+            $db->createCommand("UPDATE TENANT_SUBSCRIPTION_REVIEW_ATTACHMENTS
+                SET review_history_id = :history_id, updated_by = :admin_id, updated_on = CURRENT_TIMESTAMP
+                WHERE tenant_id = :tenant_id AND subscription_id = :subscription_id
+                    AND review_history_id IS NULL AND status = 'A'",
+                [
+                    ':history_id' => $reviewHistoryId,
+                    ':admin_id' => $adminId,
+                    ':tenant_id' => $tenantId,
+                    ':subscription_id' => $subscriptionId,
+                ])->execute();
+            $resArr['status'] = 'SUCCESS';
+            return $resArr;
+        } catch (Throwable $exception) {
+            return $this->error('linkReviewAttachmentsToHistory', $exception);
+        }
     }
 
     public function getSubscriptionProofs(ConnectionInterface $db, int $tenantId, int $subscriptionId): array
@@ -318,18 +928,32 @@ final readonly class AdminDao
         return $resArr;
     }
 
-    public function approveSubscription(ConnectionInterface $db, int $subscriptionId, int $tenantId, int $adminId, string $startsOn, string $endsOn, ?int $upgradeFromSubscriptionId = null): array
-    {
+    public function approveSubscription(
+        ConnectionInterface $db,
+        int $subscriptionId,
+        int $tenantId,
+        int $adminId,
+        string $startsOn,
+        string $endsOn,
+        string $approvalReason,
+        ?int $upgradeFromSubscriptionId = null,
+    ): array {
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
         try {
             $affected = $db->createCommand("UPDATE TENANT_SUBSCRIPTIONS
                 SET subscription_status = 'ACTIVE', starts_on = :starts_on, ends_on = :ends_on,
-                    approved_by = :admin_id, approved_on = CURRENT_TIMESTAMP, rejection_reason = NULL,
-                    updated_by = :admin_id, updated_on = CURRENT_TIMESTAMP
+                    approved_by = :admin_id, approved_on = CURRENT_TIMESTAMP, approval_reason = :reason,
+                    rejection_reason = NULL, updated_by = :admin_id, updated_on = CURRENT_TIMESTAMP
                 WHERE id = :id AND tenant_id = :tenant_id
                     AND subscription_status = 'PENDING' AND status = 'A'",
-                [':starts_on' => $startsOn, ':ends_on' => $endsOn, ':admin_id' => $adminId,
-                 ':id' => $subscriptionId, ':tenant_id' => $tenantId])->execute();
+                [
+                    ':starts_on' => $startsOn,
+                    ':ends_on' => $endsOn,
+                    ':admin_id' => $adminId,
+                    ':reason' => $approvalReason,
+                    ':id' => $subscriptionId,
+                    ':tenant_id' => $tenantId,
+                ])->execute();
             if ($affected !== 1) {
                 $resArr['msgArr'][] = 'Subscription state changed or is not pending.';
                 return $resArr;
@@ -360,22 +984,34 @@ final readonly class AdminDao
                 }
             }
             $db->createCommand("UPDATE SUBSCRIPTION_PAYMENT_PROOFS
-                SET review_status = 'APPROVED', reviewed_by = :admin_id,
+                SET review_status = 'APPROVED', review_notes = :reason, reviewed_by = :admin_id,
                     reviewed_on = CURRENT_TIMESTAMP, updated_by = :admin_id, updated_on = CURRENT_TIMESTAMP
                 WHERE tenant_id = :tenant_id AND subscription_id = :subscription_id
                     AND review_status = 'PENDING' AND status = 'A'",
-                [':admin_id' => $adminId, ':tenant_id' => $tenantId, ':subscription_id' => $subscriptionId])->execute();
+                [
+                    ':reason' => $approvalReason,
+                    ':admin_id' => $adminId,
+                    ':tenant_id' => $tenantId,
+                    ':subscription_id' => $subscriptionId,
+                ])->execute();
             $db->createCommand("INSERT INTO TENANT_SUBSCRIPTION_REVIEW_HISTORY
                 (tenant_id, subscription_id, payment_proof_id, decision, review_reason,
                  reviewer_user_id, reviewed_on, status, created_by, updated_by)
-                SELECT :tenant_id, :subscription_id, proof.id, 'APPROVED', NULL,
+                SELECT :tenant_id, :subscription_id, proof.id, 'APPROVED', :reason,
                     :admin_id, CURRENT_TIMESTAMP, 'A', :admin_id, :admin_id
                 FROM SUBSCRIPTION_PAYMENT_PROOFS proof
                 WHERE proof.tenant_id = :proof_tenant_id AND proof.subscription_id = :proof_subscription_id
                     AND proof.review_status = 'APPROVED' AND proof.status = 'A'
                 ORDER BY proof.reviewed_on DESC, proof.id DESC LIMIT 1",
-                [':tenant_id' => $tenantId, ':subscription_id' => $subscriptionId, ':admin_id' => $adminId,
-                 ':proof_tenant_id' => $tenantId, ':proof_subscription_id' => $subscriptionId])->execute();
+                [
+                    ':tenant_id' => $tenantId,
+                    ':subscription_id' => $subscriptionId,
+                    ':reason' => $approvalReason,
+                    ':admin_id' => $adminId,
+                    ':proof_tenant_id' => $tenantId,
+                    ':proof_subscription_id' => $subscriptionId,
+                ])->execute();
+            $reviewHistoryId = (int) $db->getLastInsertId();
             $db->createCommand("UPDATE BUSINESS_PROFILES
                 SET approval_status = 'APPROVED', approved_by = :admin_id,
                     approved_on = CURRENT_TIMESTAMP, rejection_reason = NULL,
@@ -434,7 +1070,12 @@ final readonly class AdminDao
                 }
             }
             $resArr['status'] = 'SUCCESS';
-            $resArr['data'] = ['subscription_id' => $subscriptionId, 'subscription_status' => 'ACTIVE', 'replaced_subscription_id' => $upgradeFromSubscriptionId];
+            $resArr['data'] = [
+                'subscription_id' => $subscriptionId,
+                'subscription_status' => 'ACTIVE',
+                'replaced_subscription_id' => $upgradeFromSubscriptionId,
+                'review_history_id' => $reviewHistoryId,
+            ];
         } catch (Throwable $exception) {
             return $this->error('approveSubscription', $exception);
         }
@@ -474,8 +1115,13 @@ final readonly class AdminDao
                 [':tenant_id' => $tenantId, ':subscription_id' => $subscriptionId, ':reason' => $reason,
                  ':admin_id' => $adminId, ':proof_tenant_id' => $tenantId,
                  ':proof_subscription_id' => $subscriptionId])->execute();
+            $reviewHistoryId = (int) $db->getLastInsertId();
             $resArr['status'] = 'SUCCESS';
-            $resArr['data'] = ['subscription_id' => $subscriptionId, 'subscription_status' => 'REJECTED'];
+            $resArr['data'] = [
+                'subscription_id' => $subscriptionId,
+                'subscription_status' => 'REJECTED',
+                'review_history_id' => $reviewHistoryId,
+            ];
         } catch (Throwable $exception) {
             return $this->error('rejectSubscription', $exception);
         }

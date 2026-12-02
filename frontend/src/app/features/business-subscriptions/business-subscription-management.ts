@@ -1,16 +1,21 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  HostListener,
   OnInit,
   computed,
+  effect,
   inject,
+  input,
   signal,
 } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
+import { NotificationService } from '../../core/notifications';
 import {
   ApplicationSubscription,
   BusinessRegistrationApiService,
+  SubscriptionDetailRecord,
   SubscriptionPlan,
 } from '../../core/business/business-registration-api.service';
 import {
@@ -21,17 +26,16 @@ import {
 import { BcnBadgeComponent } from '../../shared/components/bcn-badge/bcn-badge.component';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 
-export interface SubscriptionDetail extends ApplicationSubscription {
-  approved_on?: string | null;
-  proofs?: Array<{
-    id: number;
-    payment_reference?: string | null;
-    proof_file_path?: string | null;
-    proof_file_url?: string | null;
-    submitted_on?: string | null;
-    review_status?: string | null;
-    review_notes?: string | null;
-  }>;
+export type SubscriptionDetail = SubscriptionDetailRecord;
+
+export interface SubmittedCheckoutSummary {
+  id: number;
+  plan_name: string;
+  amount: string | number;
+  currency: string;
+  billing_cycle: string;
+  submitted_at: string;
+  subscription_status: string;
 }
 
 @Component({
@@ -47,8 +51,15 @@ export class BusinessSubscriptionManagement implements OnInit {
   private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
   private readonly api = inject(BusinessRegistrationApiService);
+  private readonly notifications = inject(NotificationService);
 
-  readonly tenantId = Number(this.route.snapshot.queryParamMap.get('tenant_id') ?? 0);
+  readonly tenantIdInput = input<number | null>(null);
+  readonly embedded = input<boolean>(false);
+  readonly canManage = input<boolean>(true);
+
+  private readonly queryTenantId = Number(this.route.snapshot.queryParamMap.get('tenant_id') ?? 0);
+  private lastLoadedTenantId = 0;
+
   readonly subscriptions = signal<ApplicationSubscription[]>([]);
   readonly plans = signal<SubscriptionPlan[]>([]);
   readonly payment = signal<ApplicationSubscription | null>(null);
@@ -60,8 +71,9 @@ export class BusinessSubscriptionManagement implements OnInit {
   readonly error = signal('');
   readonly notice = signal('');
 
-  // Checkout Drawer state signals
+  // Staged Checkout Drawer state signals (Stage 1: 'select' -> Stage 2: 'review')
   readonly drawerOpen = signal(false);
+  readonly drawerStep = signal<'select' | 'review'>('select');
   readonly selectedPlan = signal<SubscriptionPlan | null>(null);
   readonly drawerMode = signal<'renewal' | 'upgrade'>('renewal');
   readonly drawerReference = signal('');
@@ -70,7 +82,9 @@ export class BusinessSubscriptionManagement implements OnInit {
   readonly drawerBusy = signal(false);
   readonly drawerError = signal('');
   readonly cancellingPending = signal(false);
+  readonly confirmingCancelId = signal<number | null>(null);
   readonly copiedUpi = signal(false);
+  readonly lastSubmittedSummary = signal<SubmittedCheckoutSummary | null>(null);
   readonly paymentInstructions = signal<{
     payment_payee_name: string;
     payment_upi_id: string;
@@ -78,7 +92,7 @@ export class BusinessSubscriptionManagement implements OnInit {
     payment_instructions: string | null;
   } | null>(null);
 
-  // Subscription Details Drawer state signals
+  // Subscription Details & Resubmission Drawer state signals
   readonly detailDrawerOpen = signal(false);
   readonly selectedDetail = signal<SubscriptionDetail | null>(null);
   readonly loadingDetail = signal(false);
@@ -89,6 +103,40 @@ export class BusinessSubscriptionManagement implements OnInit {
   readonly resubmitProofFile = signal<File | null>(null);
   readonly resubmitProofPreviewUrl = signal<string | null>(null);
   readonly resubmitting = signal(false);
+
+  readonly rejectedSubscriptions = computed<ApplicationSubscription[]>(() =>
+    this.subscriptions().filter((item) => item.subscription_status === 'REJECTED'),
+  );
+
+  constructor() {
+    effect(() => {
+      const extTenantId = this.tenantIdInput();
+      if (
+        this.embedded() &&
+        extTenantId !== null &&
+        Number.isInteger(extTenantId) &&
+        extTenantId > 0 &&
+        extTenantId !== this.lastLoadedTenantId
+      ) {
+        this.lastLoadedTenantId = extTenantId;
+        void this.load();
+      }
+    });
+  }
+
+  get tenantId(): number {
+    const ext = this.tenantIdInput();
+    return ext !== null && ext > 0 ? ext : this.queryTenantId;
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.drawerOpen() && !this.drawerBusy()) {
+      this.closeDrawer();
+    } else if (this.detailDrawerOpen() && !this.resubmitting()) {
+      this.closeDetailDrawer();
+    }
+  }
 
   activeSubscription(): ApplicationSubscription | null {
     return (
@@ -108,8 +156,7 @@ export class BusinessSubscriptionManagement implements OnInit {
   }
 
   rejectedSubscription(): ApplicationSubscription | null {
-    if (this.pendingSubscription()) return null;
-    return this.subscriptions().find((item) => item.subscription_status === 'REJECTED') ?? null;
+    return this.rejectedSubscriptions()[0] ?? null;
   }
 
   graceInfo(subscription?: ApplicationSubscription | null): GracePeriodInfo {
@@ -122,6 +169,13 @@ export class BusinessSubscriptionManagement implements OnInit {
   }
 
   async ngOnInit(): Promise<void> {
+    if (this.embedded()) {
+      if (this.tenantId > 0 && this.lastLoadedTenantId !== this.tenantId) {
+        this.lastLoadedTenantId = this.tenantId;
+        await this.load();
+      }
+      return;
+    }
     if (!Number.isInteger(this.tenantId) || this.tenantId < 1) {
       this.error.set('A valid business workspace is required.');
       return;
@@ -133,6 +187,7 @@ export class BusinessSubscriptionManagement implements OnInit {
         });
         return;
       }
+      this.lastLoadedTenantId = this.tenantId;
       await this.load();
     } catch (error) {
       this.error.set(this.auth.errorMessage(error));
@@ -140,14 +195,14 @@ export class BusinessSubscriptionManagement implements OnInit {
   }
 
   async load(): Promise<void> {
-    if (this.loading()) return;
+    if (this.loading() || this.tenantId < 1) return;
     this.loading.set(true);
     this.error.set('');
     try {
       const [subscriptions, plans, pending] = await Promise.all([
         this.api.listOwnedSubscriptions(this.tenantId),
         this.api.getActivePlans(),
-        this.api.getCurrentApplicationSubscription(null, this.tenantId),
+        this.api.getCurrentApplicationSubscription(null, this.tenantId).catch(() => null),
       ]);
       this.subscriptions.set(subscriptions);
       this.plans.set(plans);
@@ -166,13 +221,12 @@ export class BusinessSubscriptionManagement implements OnInit {
       const instructions = await this.api.getPaymentInstructions();
       this.paymentInstructions.set(instructions);
     } catch {
-      // Fallback instructions if API is not yet populated
       this.paymentInstructions.set({
         payment_payee_name: 'Bavdhan Business Group',
         payment_upi_id: 'payments@bbg',
         payment_qr_url: null,
         payment_instructions:
-          'Scan with any UPI application (Google Pay, PhonePe, Paytm, or BHIM) and upload screenshot.',
+          'Scan with any UPI application (Google Pay, PhonePe, Paytm, or BHIM) and upload your receipt.',
       });
     }
   }
@@ -193,31 +247,54 @@ export class BusinessSubscriptionManagement implements OnInit {
 
     this.selectedPlan.set(matchingPlan);
     this.drawerMode.set('renewal');
+    this.drawerStep.set('select');
     this.drawerReference.set('');
-    this.drawerProofFile.set(null);
+    this.clearDrawerFile();
     this.drawerError.set('');
     this.drawerOpen.set(true);
     void this.loadPaymentInstructions();
   }
 
   openUpgradeDrawer(plan: SubscriptionPlan): void {
+    const active = this.activeSubscription();
     this.selectedPlan.set(plan);
-    this.drawerMode.set('upgrade');
+    this.drawerMode.set(active && plan.id === active.plan_id ? 'renewal' : 'upgrade');
+    this.drawerStep.set('select');
     this.drawerReference.set('');
-    this.drawerProofFile.set(null);
+    this.clearDrawerFile();
     this.drawerError.set('');
     this.drawerOpen.set(true);
     void this.loadPaymentInstructions();
   }
 
+  openUpgradeSelectionDrawer(): void {
+    const active = this.activeSubscription();
+    const allPlans = this.plans();
+    const candidate =
+      (active ? allPlans.find((p) => p.id !== active.plan_id) : null) ?? allPlans[0] ?? null;
+    if (candidate) {
+      this.openUpgradeDrawer(candidate);
+    } else if (active) {
+      this.openRenewalDrawer(active);
+    }
+  }
+
+  explorePlans(): void {
+    if (typeof document !== 'undefined') {
+      const target = document.getElementById('available-plans-section');
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+    }
+    this.openUpgradeSelectionDrawer();
+  }
+
   selectPlanInDrawer(plan: SubscriptionPlan): void {
     this.selectedPlan.set(plan);
     const active = this.activeSubscription();
-    if (active && plan.id === active.plan_id) {
-      this.drawerMode.set('renewal');
-    } else {
-      this.drawerMode.set('upgrade');
-    }
+    this.drawerMode.set(active && plan.id === active.plan_id ? 'renewal' : 'upgrade');
+    this.drawerError.set('');
   }
 
   onPlanSelectChange(event: Event): void {
@@ -229,13 +306,40 @@ export class BusinessSubscriptionManagement implements OnInit {
     }
   }
 
+  proceedToCheckoutReview(): void {
+    if (!this.selectedPlan()) {
+      this.drawerError.set('Please select a subscription plan before continuing.');
+      return;
+    }
+    if (this.pendingSubscription()) {
+      this.drawerError.set(
+        'A subscription request is already awaiting review. Cancel the pending request first if you want to submit another plan.',
+      );
+      return;
+    }
+    this.drawerError.set('');
+    this.drawerStep.set('review');
+    void this.loadPaymentInstructions();
+  }
+
+  backToPlanSelection(): void {
+    if (this.drawerBusy()) return;
+    this.drawerError.set('');
+    this.drawerStep.set('select');
+  }
+
   closeDrawer(): void {
     this.drawerOpen.set(false);
+    this.drawerStep.set('select');
+    this.selectedPlan.set(null);
     this.drawerError.set('');
-    this.revokePreviewUrl(this.drawerProofPreviewUrl());
-    this.drawerProofPreviewUrl.set(null);
-    this.drawerProofFile.set(null);
+    this.clearDrawerFile();
     this.drawerReference.set('');
+  }
+
+  onDrawerReferenceInput(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.drawerReference.set(input.value);
   }
 
   onDrawerProofSelected(event: Event): void {
@@ -246,6 +350,13 @@ export class BusinessSubscriptionManagement implements OnInit {
       file && file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
     );
     this.drawerProofFile.set(file);
+    input.value = '';
+  }
+
+  clearDrawerFile(): void {
+    this.revokePreviewUrl(this.drawerProofPreviewUrl());
+    this.drawerProofPreviewUrl.set(null);
+    this.drawerProofFile.set(null);
   }
 
   private revokePreviewUrl(url: string | null): void {
@@ -271,6 +382,13 @@ export class BusinessSubscriptionManagement implements OnInit {
       this.drawerError.set('Please select a subscription plan.');
       return;
     }
+    const existingPending = this.pendingSubscription();
+    if (existingPending) {
+      this.drawerError.set(
+        `A subscription request for ${existingPending.plan_name} is already awaiting review. Cancel that pending request first if you wish to submit another plan.`,
+      );
+      return;
+    }
     if (!file) {
       this.drawerError.set('Please select and upload your payment receipt before submitting.');
       return;
@@ -280,7 +398,7 @@ export class BusinessSubscriptionManagement implements OnInit {
       this.drawerError.set('Only JPG, PNG, WebP or PDF files are supported.');
       return;
     }
-    if (file.size > 10 * 1024 * 1024) {
+    if (file.size < 1 || file.size > 10 * 1024 * 1024) {
       this.drawerError.set('File size exceeds the 10MB limit.');
       return;
     }
@@ -289,78 +407,84 @@ export class BusinessSubscriptionManagement implements OnInit {
     this.drawerBusy.set(true);
     this.drawerError.set('');
     try {
-      const existingPending = this.pendingSubscription();
-      if (existingPending) {
-        await this.api.cancelApplicationSubscription(this.tenantId, existingPending.id);
-      }
+      const baseSubscription = this.activeSubscription() ?? this.expiredSubscription();
+      let submittedSub: ApplicationSubscription;
 
-      const active = this.activeSubscription();
-      const expired = this.expiredSubscription();
-      let createdPending: ApplicationSubscription;
-
-      if (active) {
-        if (plan.id === active.plan_id) {
-          createdPending = await this.api.requestApplicationSubscriptionRenewal(
-            this.tenantId,
-            active.id,
-          );
-        } else {
-          createdPending = await this.api.requestApplicationSubscriptionUpgrade(
-            this.tenantId,
-            active.id,
-            plan.id,
-          );
-        }
-      } else if (expired) {
-        if (plan.id === expired.plan_id) {
-          createdPending = await this.api.requestApplicationSubscriptionRenewal(
-            this.tenantId,
-            expired.id,
-          );
-        } else {
-          createdPending = await this.api.requestApplicationSubscriptionUpgrade(
-            this.tenantId,
-            expired.id,
-            plan.id,
-          );
-        }
-      } else {
-        // Fallback: renew or choose
-        createdPending = await this.api.requestApplicationSubscriptionUpgrade(
+      if (typeof this.api.submitStagedSubscriptionCheckout === 'function') {
+        const result = await this.api.submitStagedSubscriptionCheckout(
           this.tenantId,
-          0,
           plan.id,
-        );
-      }
-
-      try {
-        await this.api.uploadApplicationPaymentProof(
-          null,
-          this.tenantId,
-          createdPending.id,
           file,
           this.drawerReference(),
+          baseSubscription?.id ?? null,
         );
-      } catch (uploadErr) {
-        // Rollback newly created pending subscription request if proof upload fails
-        try {
-          await this.api.cancelApplicationSubscription(this.tenantId, createdPending.id);
-        } catch {
-          await this.load();
+        submittedSub = result.subscription;
+      } else {
+        let createdPending: ApplicationSubscription;
+        if (baseSubscription && plan.id === baseSubscription.plan_id) {
+          createdPending = await this.api.requestApplicationSubscriptionRenewal(
+            this.tenantId,
+            baseSubscription.id,
+          );
+        } else {
+          createdPending = await this.api.requestApplicationSubscriptionUpgrade(
+            this.tenantId,
+            baseSubscription?.id ?? 0,
+            plan.id,
+          );
         }
-        throw uploadErr;
+        try {
+          await this.api.uploadApplicationPaymentProof(
+            null,
+            this.tenantId,
+            createdPending.id,
+            file,
+            this.drawerReference(),
+          );
+        } catch (uploadErr) {
+          try {
+            await this.api.cancelApplicationSubscription(this.tenantId, createdPending.id);
+          } catch {
+            await this.load();
+          }
+          throw uploadErr;
+        }
+        submittedSub = createdPending;
       }
 
+      this.lastSubmittedSummary.set({
+        id: submittedSub.id,
+        plan_name: submittedSub.plan_name || plan.plan_name,
+        amount: submittedSub.amount ?? plan.price,
+        currency: submittedSub.currency || plan.currency,
+        billing_cycle: submittedSub.billing_cycle || plan.billing_cycle,
+        submitted_at: submittedSub.created_on || new Date().toISOString().slice(0, 19).replace('T', ' '),
+        subscription_status: 'PENDING',
+      });
       this.closeDrawer();
-      this.notice.set(
-        'Your subscription request and payment proof have been submitted for admin verification.',
-      );
+      const submitMsg = `Subscription request for ${plan.plan_name} and payment proof have been submitted for admin verification.`;
+      this.notice.set(submitMsg);
+      this.notifications.success(submitMsg);
       await this.load();
     } catch (error) {
-      this.drawerError.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.drawerError.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.drawerBusy.set(false);
     }
+  }
+
+  dismissSubmittedSummary(): void {
+    this.lastSubmittedSummary.set(null);
+  }
+
+  promptCancelPendingRequest(subscriptionId: number): void {
+    this.confirmingCancelId.set(subscriptionId);
+  }
+
+  abortCancelPendingRequest(): void {
+    this.confirmingCancelId.set(null);
   }
 
   async cancelPendingRequest(subscriptionId: number): Promise<void> {
@@ -370,10 +494,17 @@ export class BusinessSubscriptionManagement implements OnInit {
     this.notice.set('');
     try {
       await this.api.cancelApplicationSubscription(this.tenantId, subscriptionId);
-      this.notice.set('The pending subscription request has been cancelled.');
+      this.confirmingCancelId.set(null);
+      if (this.lastSubmittedSummary()?.id === subscriptionId) {
+        this.lastSubmittedSummary.set(null);
+      }
+      this.notice.set('Your pending subscription request has been cancelled.');
+      this.notifications.success('Your pending subscription request has been cancelled.');
       await this.load();
     } catch (error) {
-      this.error.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.error.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.cancellingPending.set(false);
     }
@@ -385,21 +516,19 @@ export class BusinessSubscriptionManagement implements OnInit {
     this.detailError.set('');
     this.detailNotice.set('');
     this.resubmitPlanId.set(subscription.plan_id);
-    this.resubmitReference.set('');
-    this.revokePreviewUrl(this.resubmitProofPreviewUrl());
-    this.resubmitProofPreviewUrl.set(null);
-    this.resubmitProofFile.set(null);
+    this.resubmitReference.set(subscription.latest_payment_reference ?? '');
+    this.clearResubmitFile();
     this.loadingDetail.set(true);
     try {
       const fullDetail = await this.api.getSubscriptionDetail(this.tenantId, subscription.id);
-      const merged = { ...subscription, ...fullDetail };
+      const merged: SubscriptionDetail = { ...subscription, ...fullDetail };
       this.selectedDetail.set(merged);
       const latestRef = merged.proofs?.[0]?.payment_reference ?? '';
       if (latestRef && !this.resubmitReference()) {
         this.resubmitReference.set(latestRef);
       }
     } catch {
-      // Keep basic subscription info if detail API call fails
+      // Preserve summary record when detail call fails
     } finally {
       this.loadingDetail.set(false);
     }
@@ -408,13 +537,21 @@ export class BusinessSubscriptionManagement implements OnInit {
   closeDetailDrawer(): void {
     this.detailDrawerOpen.set(false);
     this.selectedDetail.set(null);
-    this.revokePreviewUrl(this.resubmitProofPreviewUrl());
-    this.resubmitProofPreviewUrl.set(null);
-    this.resubmitProofFile.set(null);
+    this.clearResubmitFile();
     this.resubmitReference.set('');
     this.resubmitPlanId.set(0);
     this.detailError.set('');
     this.detailNotice.set('');
+  }
+
+  onResubmitPlanChange(event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    this.resubmitPlanId.set(Number(select.value));
+  }
+
+  onResubmitReferenceInput(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.resubmitReference.set(input.value);
   }
 
   onResubmitFileSelected(event: Event): void {
@@ -425,6 +562,18 @@ export class BusinessSubscriptionManagement implements OnInit {
       file && file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
     );
     this.resubmitProofFile.set(file);
+    input.value = '';
+  }
+
+  clearResubmitFile(): void {
+    this.revokePreviewUrl(this.resubmitProofPreviewUrl());
+    this.resubmitProofPreviewUrl.set(null);
+    this.resubmitProofFile.set(null);
+  }
+
+  selectedResubmitPlan(): SubscriptionPlan | null {
+    const planId = this.resubmitPlanId();
+    return this.plans().find((p) => p.id === planId) ?? null;
   }
 
   async submitResubmittedProof(): Promise<void> {
@@ -434,12 +583,19 @@ export class BusinessSubscriptionManagement implements OnInit {
       this.detailError.set('Choose your revised payment receipt before submitting.');
       return;
     }
+    const existingPending = this.pendingSubscription();
+    if (existingPending && existingPending.id !== detail.id) {
+      this.detailError.set(
+        `Another subscription request (${existingPending.plan_name}) is already awaiting review. Cancel that pending request before resubmitting this one.`,
+      );
+      return;
+    }
     const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
     if (!allowedTypes.includes(file.type.toLowerCase())) {
       this.detailError.set('Only JPG, PNG, WebP or PDF files are supported.');
       return;
     }
-    if (file.size > 10 * 1024 * 1024) {
+    if (file.size < 1 || file.size > 10 * 1024 * 1024) {
       this.detailError.set('File size exceeds the 10MB limit.');
       return;
     }
@@ -448,40 +604,40 @@ export class BusinessSubscriptionManagement implements OnInit {
     this.detailNotice.set('');
     try {
       const targetPlanId = this.resubmitPlanId() || detail.plan_id;
-      let targetSubscriptionId = detail.id;
+      const changedPlanId = targetPlanId !== detail.plan_id ? targetPlanId : undefined;
 
-      if (targetPlanId !== detail.plan_id) {
-        await this.api.cancelApplicationSubscription(this.tenantId, detail.id);
-        const baseSub = this.activeSubscription() ?? this.expiredSubscription();
-        const created =
-          baseSub && targetPlanId === baseSub.plan_id
-            ? await this.api.requestApplicationSubscriptionRenewal(this.tenantId, baseSub.id)
-            : await this.api.requestApplicationSubscriptionUpgrade(
-                this.tenantId,
-                baseSub?.id ?? 0,
-                targetPlanId,
-              );
-        targetSubscriptionId = created.id;
+      if (changedPlanId !== undefined) {
+        await this.api.uploadApplicationPaymentProof(
+          null,
+          this.tenantId,
+          detail.id,
+          file,
+          this.resubmitReference(),
+          changedPlanId,
+        );
+      } else {
+        await this.api.uploadApplicationPaymentProof(
+          null,
+          this.tenantId,
+          detail.id,
+          file,
+          this.resubmitReference(),
+        );
       }
 
-      await this.api.uploadApplicationPaymentProof(
-        null,
-        this.tenantId,
-        targetSubscriptionId,
-        file,
-        this.resubmitReference(),
+      this.detailNotice.set(
+        'Your revised payment proof has been resubmitted for Platform Admin review.',
       );
-      this.detailNotice.set('Your revised payment proof has been submitted for admin review.');
+      this.notice.set(`Your ${detail.plan_name} subscription request has been resubmitted for review.`);
+      this.notifications.success(`Your ${detail.plan_name} subscription request has been resubmitted for review.`);
       await this.load();
       try {
-        const updated = await this.api.getSubscriptionDetail(this.tenantId, targetSubscriptionId);
+        const updated = await this.api.getSubscriptionDetail(this.tenantId, detail.id);
         this.selectedDetail.set({ ...detail, ...updated });
       } catch {
-        // Fallback
+        // Keep updated list state
       }
-      this.revokePreviewUrl(this.resubmitProofPreviewUrl());
-      this.resubmitProofPreviewUrl.set(null);
-      this.resubmitProofFile.set(null);
+      this.clearResubmitFile();
     } catch (error) {
       this.detailError.set(this.auth.errorMessage(error));
     } finally {
@@ -489,7 +645,6 @@ export class BusinessSubscriptionManagement implements OnInit {
     }
   }
 
-  // Compatibility handlers for step === 'payment'
   onProofSelected(event: Event): void {
     const input = event.target as HTMLInputElement;
     this.proofFile.set(input.files?.[0] ?? null);
@@ -514,8 +669,11 @@ export class BusinessSubscriptionManagement implements OnInit {
       );
       this.step.set('submitted');
       this.notice.set('Your payment proof has been submitted for admin review.');
+      this.notifications.success('Your payment proof has been submitted for admin review.');
     } catch (error) {
-      this.error.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.error.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.busy.set(false);
     }

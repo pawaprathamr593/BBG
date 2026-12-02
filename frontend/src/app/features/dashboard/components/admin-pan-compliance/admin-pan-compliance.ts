@@ -100,7 +100,7 @@ import {
               <div class="detail-head">
                 <div>
                   <h3>{{ activeItem.business_name }}</h3>
-                  <p>{{ activeItem.tenant_code }} · Business #{{ activeItem.business_id }}</p>
+                  <p>{{ activeItem.tenant_code }}</p>
                 </div>
                 @if (detailLoading()) {
                   <span class="detail-loading-tag">Loading…</span>

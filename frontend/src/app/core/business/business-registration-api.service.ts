@@ -103,15 +103,22 @@ export interface SubscriptionPlan {
 export interface ApplicationSubscription {
   id: number;
   tenant_id?: number;
+  upgrade_from_subscription_id?: number | null;
   plan_id: number;
   bcn?: string | null;
   plan_name: string;
   plan_code?: string | null;
   billing_cycle: string;
   created_on?: string;
+  updated_on?: string;
   subscription_status: string;
+  approval_reason?: string | null;
   rejection_reason?: string | null;
   latest_proof_review_status?: string | null;
+  latest_proof_submitted_on?: string | null;
+  latest_payment_reference?: string | null;
+  latest_reviewed_on?: string | null;
+  proof_count?: number;
   amount: string | number;
   currency: string;
   payment_payee_name: string;
@@ -126,6 +133,36 @@ export interface ApplicationSubscription {
   ends_on?: string | null;
   approved_on?: string | null;
   renewal_due_on?: string | null;
+}
+
+export interface SubscriptionProofItem {
+  id: number;
+  payment_reference?: string | null;
+  proof_file_url?: string | null;
+  submitted_on?: string | null;
+  reviewed_on?: string | null;
+  review_status?: string | null;
+  review_notes?: string | null;
+}
+
+export interface SubscriptionReviewHistoryItem {
+  id: number;
+  payment_proof_id?: number | null;
+  decision: string;
+  review_reason?: string | null;
+  reviewed_on: string;
+}
+
+export interface SubscriptionDetailRecord extends ApplicationSubscription {
+  proofs?: SubscriptionProofItem[];
+  review_history?: SubscriptionReviewHistoryItem[];
+}
+
+export interface StagedSubscriptionCheckoutResult {
+  tenant_id: number;
+  replaces_subscription_id: number | null;
+  proof_id: number;
+  subscription: ApplicationSubscription;
 }
 
 interface UploadUrlResponse {
@@ -370,7 +407,7 @@ export class BusinessRegistrationApiService {
   ): Promise<void> {
     const response = await firstValueFrom(
       this.http.post<BusinessApiResponse<{ subscription_id: number; subscription_status: string }>>(
-        `${this.apiBaseUrl}/api/v1/subscription/manage`,
+        `${this.apiBaseUrl}/api/v1/subscriptions/application/cancel`,
         {
           subscriptionParam: {
             actionType: 'cancelApplicationSubscription',
@@ -391,9 +428,18 @@ export class BusinessRegistrationApiService {
     payment_qr_url: string | null;
     payment_instructions: string | null;
   }> {
+    interface PaymentInstructionsPayload {
+      payee_name?: string;
+      payment_payee_name?: string;
+      upi_id?: string;
+      payment_upi_id?: string;
+      payment_qr_url?: string | null;
+      instructions?: string | null;
+      payment_instructions?: string | null;
+    }
     const response = await firstValueFrom(
-      this.http.post<BusinessApiResponse<any>>(
-        `${this.apiBaseUrl}/api/v1/subscription/get`,
+      this.http.post<BusinessApiResponse<PaymentInstructionsPayload>>(
+        `${this.apiBaseUrl}/api/v1/subscriptions/payment-instructions`,
         {
           subscriptionParam: {
             actionType: 'getPaymentInstructions',
@@ -403,27 +449,28 @@ export class BusinessRegistrationApiService {
         { headers: this.headers },
       ),
     );
-    if (response.status !== 'SUCCESS' || !response.data) {
+    if (response.status !== 'SUCCESS' || !response.data || Array.isArray(response.data)) {
       throw new Error(response.msgArr?.join(' ') || 'Unable to load payment instructions.');
     }
+    const payload = response.data;
     return {
-      payment_payee_name: response.data.payee_name || response.data.payment_payee_name || '',
-      payment_upi_id: response.data.upi_id || response.data.payment_upi_id || '',
-      payment_qr_url: response.data.payment_qr_url || null,
-      payment_instructions: response.data.instructions || response.data.payment_instructions || null,
+      payment_payee_name: payload.payee_name || payload.payment_payee_name || '',
+      payment_upi_id: payload.upi_id || payload.payment_upi_id || '',
+      payment_qr_url: payload.payment_qr_url || null,
+      payment_instructions: payload.instructions || payload.payment_instructions || null,
     };
   }
 
   async getSubscriptionDetail(
     tenantId: number,
     subscriptionId: number,
-  ): Promise<ApplicationSubscription & { proofs?: any[] }> {
+  ): Promise<SubscriptionDetailRecord> {
     const response = await firstValueFrom(
-      this.http.post<BusinessApiResponse<ApplicationSubscription & { proofs?: any[] }>>(
-        `${this.apiBaseUrl}/api/v1/subscriptions/mine/detail`,
+      this.http.post<BusinessApiResponse<SubscriptionDetailRecord>>(
+        `${this.apiBaseUrl}/api/v1/subscriptions/application/detail`,
         {
           subscriptionParam: {
-            actionType: 'getMySubscription',
+            actionType: 'getApplicationSubscriptionDetail',
             actionData: { tenant_id: tenantId, subscription_id: subscriptionId },
           },
         },
@@ -434,6 +481,74 @@ export class BusinessRegistrationApiService {
       throw new Error(response.msgArr?.join(' ') || 'Unable to load subscription details.');
     }
     return response.data;
+  }
+
+  async submitStagedSubscriptionCheckout(
+    tenantId: number,
+    planId: number,
+    file: File,
+    paymentReference: string,
+    replacesSubscriptionId?: number | null,
+  ): Promise<StagedSubscriptionCheckoutResult> {
+    const uploadResponse = await firstValueFrom(
+      this.http.post<BusinessApiResponse<UploadUrlResponse>>(
+        `${this.apiBaseUrl}/api/v1/subscriptions/application/checkout/upload-url`,
+        {
+          subscriptionParam: {
+            actionType: 'generateStagedCheckoutProofUploadUrl',
+            actionData: {
+              tenant_id: tenantId,
+              original_file_name: file.name,
+              mime_type: file.type,
+              file_size_bytes: file.size,
+            },
+          },
+        },
+        { headers: this.headers },
+      ),
+    );
+    if (
+      uploadResponse.status !== 'SUCCESS' ||
+      !uploadResponse.data ||
+      Array.isArray(uploadResponse.data)
+    ) {
+      throw new Error(
+        uploadResponse.msgArr?.join(' ') || 'Unable to prepare the payment receipt upload.',
+      );
+    }
+    const upload = uploadResponse.data;
+    await this.s3Upload.upload(upload.upload_url, file, upload.headers);
+
+    const submitResponse = await firstValueFrom(
+      this.http.post<BusinessApiResponse<StagedSubscriptionCheckoutResult>>(
+        `${this.apiBaseUrl}/api/v1/subscriptions/application/checkout/submit`,
+        {
+          subscriptionParam: {
+            actionType: 'submitApplicationSubscriptionCheckout',
+            actionData: {
+              tenant_id: tenantId,
+              plan_id: planId,
+              proof_file_path: upload.object_key,
+              payment_reference: paymentReference.trim() || null,
+              ...(replacesSubscriptionId && replacesSubscriptionId > 0
+                ? { subscription_id: replacesSubscriptionId }
+                : {}),
+            },
+          },
+        },
+        { headers: this.headers },
+      ),
+    );
+    if (
+      submitResponse.status !== 'SUCCESS' ||
+      !submitResponse.data ||
+      Array.isArray(submitResponse.data)
+    ) {
+      throw new Error(
+        submitResponse.msgArr?.join(' ') || 'Unable to submit the subscription request.',
+      );
+    }
+    return submitResponse.data;
   }
 
   async getCurrentApplicationSubscription(
@@ -487,6 +602,7 @@ export class BusinessRegistrationApiService {
     subscriptionId: number,
     file: File,
     paymentReference: string,
+    planId?: number | null,
   ): Promise<void> {
     const uploadResponse = await firstValueFrom(
       this.http.post<BusinessApiResponse<UploadUrlResponse>>(
@@ -528,6 +644,7 @@ export class BusinessRegistrationApiService {
               subscription_id: subscriptionId,
               proof_file_path: upload.object_key,
               payment_reference: paymentReference || null,
+              ...(planId && planId > 0 ? { plan_id: planId } : {}),
             },
           },
         },

@@ -17,6 +17,7 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
 import { AuthDialogService } from '../../../core/auth/auth-dialog.service';
+import { ConfirmationService, NotificationService } from '../../../core/notifications';
 import {
   ContentComment,
   ContentEngagementSummary,
@@ -44,6 +45,8 @@ export class PromotionEngagementComponent implements OnInit {
   private readonly api = inject(EngagementApiService);
   private readonly auth = inject(AuthService);
   private readonly authDialog = inject(AuthDialogService);
+  private readonly notifications = inject(NotificationService);
+  private readonly confirmation = inject(ConfirmationService);
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -655,7 +658,13 @@ export class PromotionEngagementComponent implements OnInit {
   }
 
   protected async deleteComment(commentId: number): Promise<void> {
-    if (!confirm('Are you sure you want to delete this comment?')) return;
+    const confirmed = await this.confirmation.confirm({
+      type: 'destructive',
+      title: 'Delete Comment',
+      message: 'Are you sure you want to delete this comment?',
+      confirmText: 'Delete',
+    });
+    if (!confirmed.confirmed) return;
 
     try {
       const res = await firstValueFrom(
@@ -674,9 +683,10 @@ export class PromotionEngagementComponent implements OnInit {
           ...s,
           total_comments: Math.max(0, s.total_comments - 1),
         }));
+        this.notifications.success('Comment deleted.');
       }
-    } catch {
-      // Ignored
+    } catch (err) {
+      this.notifications.fromApiError(err, 'Unable to delete comment.');
     }
   }
 

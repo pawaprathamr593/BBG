@@ -1,0 +1,310 @@
+:host {
+  display: contents;
+}
+
+.bbg-confirm-backdrop {
+  position: fixed;
+  inset: var(--bbg-header-height, 56px) 0 0 0;
+  background: var(--bbg-surface-overlay, rgba(0, 0, 0, 0.45));
+  z-index: 1194;
+  animation: bbg-confirm-fade 160ms ease-out;
+}
+
+.bbg-confirm-wrap {
+  position: fixed;
+  inset: var(--bbg-header-height, 56px) 0 0 0;
+  z-index: 1195;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  pointer-events: none;
+}
+
+.bbg-confirm-dialog {
+  pointer-events: auto;
+  width: min(460px, 100%);
+  max-height: calc(100dvh - var(--bbg-header-height, 56px) - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px;
+  border-radius: var(--bbg-radius-2xl, 20px);
+  border: 1px solid var(--bbg-border-default);
+  background: var(--bbg-surface-card);
+  color: var(--bbg-text-primary);
+  box-shadow: var(--bbg-shadow-lg);
+  overflow-y: auto;
+  animation: bbg-confirm-pop 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.bbg-confirm-dialog:focus {
+  outline: none;
+}
+
+.bbg-confirm__sheet-handle {
+  display: none;
+}
+
+.bbg-confirm__header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.bbg-confirm__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--bbg-radius-lg, 12px);
+  flex-shrink: 0;
+  background: var(--bbg-brand-primary-soft);
+  color: var(--bbg-brand-primary);
+}
+
+.bbg-confirm-dialog--destructive .bbg-confirm__icon {
+  background: var(--bbg-danger-soft);
+  color: var(--bbg-danger);
+}
+
+.bbg-confirm-dialog--warning .bbg-confirm__icon {
+  background: var(--bbg-warning-soft);
+  color: var(--bbg-warning);
+}
+
+.bbg-confirm-dialog--info .bbg-confirm__icon {
+  background: var(--bbg-info-soft);
+  color: var(--bbg-info);
+}
+
+.bbg-confirm__icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bbg-confirm__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bbg-confirm__title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--bbg-text-primary);
+}
+
+.bbg-confirm__message {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--bbg-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.bbg-confirm__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bbg-confirm__consequences {
+  padding: 10px 12px;
+  border-radius: var(--bbg-radius-md, 8px);
+  background: var(--bbg-warning-soft);
+  border: 1px solid var(--bbg-warning);
+  color: var(--bbg-warning);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.bbg-confirm-dialog--destructive .bbg-confirm__consequences {
+  background: var(--bbg-danger-soft);
+  border-color: var(--bbg-danger);
+  color: var(--bbg-danger);
+}
+
+.bbg-confirm__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bbg-confirm__field label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--bbg-text-secondary);
+}
+
+.bbg-confirm__field input,
+.bbg-confirm__field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  border-radius: var(--bbg-radius-md, 8px);
+  border: 1px solid var(--bbg-border-strong);
+  background: var(--bbg-surface-input);
+  color: var(--bbg-text-primary);
+  font-family: inherit;
+  font-size: 0.875rem;
+  resize: vertical;
+}
+
+.bbg-confirm__field input:focus-visible,
+.bbg-confirm__field textarea:focus-visible {
+  outline: none;
+  border-color: var(--bbg-border-focus);
+  box-shadow: var(--bbg-focus-ring);
+}
+
+.bbg-confirm__error {
+  padding: 9px 12px;
+  border-radius: var(--bbg-radius-md, 8px);
+  background: var(--bbg-danger-soft);
+  border: 1px solid var(--bbg-danger);
+  color: var(--bbg-danger);
+  font-size: 0.8125rem;
+}
+
+.bbg-confirm__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.bbg-confirm__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: var(--bbg-radius-md, 8px);
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 150ms ease, background 150ms ease;
+}
+
+.bbg-confirm__btn:focus-visible {
+  outline: none;
+  box-shadow: var(--bbg-focus-ring);
+}
+
+.bbg-confirm__btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.bbg-confirm__btn--cancel {
+  background: var(--bbg-surface-subtle);
+  border-color: var(--bbg-border-strong);
+  color: var(--bbg-text-primary);
+}
+
+.bbg-confirm__btn--primary {
+  background: var(--bbg-brand-primary);
+  color: var(--bbg-btn-text-on-primary);
+}
+
+.bbg-confirm__btn--warning {
+  background: var(--bbg-warning);
+  color: var(--bbg-text-inverse);
+}
+
+.bbg-confirm__btn--danger {
+  background: var(--bbg-danger);
+  color: var(--bbg-text-inverse);
+}
+
+@keyframes bbg-confirm-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes bbg-confirm-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Mobile Bottom-Sheet Presentation */
+@media (max-width: 640px) {
+  .bbg-confirm-backdrop {
+    inset: var(--bbg-header-height, 52px) 0 0 0;
+  }
+
+  .bbg-confirm-wrap {
+    inset: var(--bbg-header-height, 52px) 0 0 0;
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .bbg-confirm-dialog {
+    width: 100%;
+    max-height: calc(100dvh - var(--bbg-header-height, 52px) - 12px);
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
+    padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    animation: bbg-confirm-sheet 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .bbg-confirm__sheet-handle {
+    display: block;
+    width: 38px;
+    height: 4px;
+    border-radius: var(--bbg-radius-full, 9999px);
+    background: var(--bbg-border-strong);
+    margin: 0 auto 4px;
+    flex-shrink: 0;
+  }
+
+  .bbg-confirm__footer {
+    flex-direction: column-reverse;
+    gap: 8px;
+  }
+
+  .bbg-confirm__btn {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+@keyframes bbg-confirm-sheet {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bbg-confirm-backdrop,
+  .bbg-confirm-dialog {
+    animation: none;
+  }
+}

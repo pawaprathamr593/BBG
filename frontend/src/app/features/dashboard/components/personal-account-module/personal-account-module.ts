@@ -44,6 +44,7 @@ export class PersonalAccountModule implements OnInit {
 
   readonly profileDrawerOpen = signal(false);
   readonly passwordDrawerOpen = signal(false);
+  readonly avatarBroken = signal(false);
   readonly busy = signal(false);
   readonly error = signal('');
   readonly passwordError = signal('');
@@ -94,7 +95,9 @@ export class PersonalAccountModule implements OnInit {
   });
   readonly profileImage = computed(() => {
     const val = this.profile()['profile_image'];
-    return val && typeof val === 'string' && val.trim() ? val.trim() : null;
+    return val && typeof val === 'string' && val.trim() && !this.avatarBroken()
+      ? val.trim()
+      : null;
   });
   readonly accountStatus = computed(() =>
     String(this.profile()['account_status'] ?? 'ACTIVE').toUpperCase(),

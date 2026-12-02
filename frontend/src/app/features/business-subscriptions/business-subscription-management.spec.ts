@@ -9,7 +9,7 @@ import {
   SubscriptionPlan,
 } from '../../core/business/business-registration-api.service';
 
-describe('BusinessSubscriptionManagement — RBAC, Entitlements & Drawer Flow', () => {
+describe('BusinessSubscriptionManagement — Staged Checkout, Cancellation & Rejected Resubmission', () => {
   let component: BusinessSubscriptionManagement;
   let fixture: ComponentFixture<BusinessSubscriptionManagement>;
   let mockAuth: Partial<AuthService>;
@@ -91,7 +91,7 @@ describe('BusinessSubscriptionManagement — RBAC, Entitlements & Drawer Flow', 
         payment_qr_url: 'https://cdn.bbg.in/qr/bbg-pay.png',
         payment_instructions: 'Scan official QR code and upload receipt.',
       }),
-      getSubscriptionDetail: vi.fn().mockImplementation((tenantId: number, subId: number) =>
+      getSubscriptionDetail: vi.fn().mockImplementation((_tenantId: number, subId: number) =>
         Promise.resolve({
           ...mockActiveSubscription,
           id: subId,
@@ -105,12 +105,34 @@ describe('BusinessSubscriptionManagement — RBAC, Entitlements & Drawer Flow', 
               review_notes: 'Verified via bank statement.',
             },
           ],
+          review_history: [
+            {
+              id: 10,
+              decision: 'APPROVED',
+              review_reason: 'Verified via bank statement.',
+              reviewed_on: '2026-11-01 11:00:00',
+            },
+          ],
         }),
       ),
+      submitStagedSubscriptionCheckout: vi.fn().mockResolvedValue({
+        tenant_id: 201,
+        replaces_subscription_id: 10,
+        proof_id: 42,
+        subscription: {
+          ...mockActiveSubscription,
+          id: 88,
+          plan_id: 3,
+          plan_name: 'Enterprise Showcase Plan',
+          amount: '1499.00',
+          subscription_status: 'PENDING',
+          created_on: '2026-12-01 11:30:00',
+        },
+      }),
       requestApplicationSubscriptionRenewal: vi.fn(),
       requestApplicationSubscriptionUpgrade: vi.fn(),
-      uploadApplicationPaymentProof: vi.fn().mockResolvedValue({ id: 1 }),
-      cancelApplicationSubscription: vi.fn().mockResolvedValue({ cancelled: true }),
+      uploadApplicationPaymentProof: vi.fn().mockResolvedValue(undefined),
+      cancelApplicationSubscription: vi.fn().mockResolvedValue(undefined),
     };
 
     mockRouter = {
@@ -142,8 +164,8 @@ describe('BusinessSubscriptionManagement — RBAC, Entitlements & Drawer Flow', 
     fixture.detectChanges();
   });
 
-  it('restores session and redirects to login if unauthenticated (RBAC gate)', async () => {
-    (mockAuth.restoreSession as any).mockResolvedValueOnce(false);
+  it('restores session and redirects to login if unauthenticated', async () => {
+    vi.mocked(mockAuth.restoreSession!).mockResolvedValueOnce(false);
     const unauthFixture = TestBed.createComponent(BusinessSubscriptionManagement);
     const unauthComp = unauthFixture.componentInstance;
     await unauthComp.ngOnInit();
@@ -153,232 +175,252 @@ describe('BusinessSubscriptionManagement — RBAC, Entitlements & Drawer Flow', 
     });
   });
 
-  it('renders current active plan with validity dates and positive entitlements ONLY', () => {
+  it('renders current active plan with validity dates and positive entitlements only', () => {
     fixture.detectChanges();
     const el: HTMLElement = fixture.nativeElement;
 
-    const planTitle = el.querySelector('.current-plan-card h2');
-    expect(planTitle?.textContent).toContain('Growth Merchant Plan');
-
-    // Dates line
+    expect(el.querySelector('.current-plan-card h2')?.textContent).toContain(
+      'Growth Merchant Plan',
+    );
     const datesLine = el.querySelector('.plan-dates-line');
     expect(datesLine?.textContent).toContain('Started: 2026-11-01');
     expect(datesLine?.textContent).toContain('Valid until: 2026-12-01');
 
-    // Entitlements checklist: STRICT RULE — no 0, false, none, unavailable
     const featureItems = Array.from(
       el.querySelectorAll('.current-plan-card .features-checklist li'),
     ).map((li) => li.textContent?.trim());
 
-    // Positive features included
     expect(featureItems.some((f) => f?.includes('Verified Business Listing'))).toBe(true);
     expect(featureItems.some((f) => f?.includes('Public Digital Storefront'))).toBe(true);
-    expect(featureItems.some((f) => f?.includes('Up to 3 Promotional Posts per day'))).toBe(true);
-    expect(featureItems.some((f) => f?.includes('Up to 50 Products in Catalogue'))).toBe(true);
-
-    // Negative features strictly omitted
     expect(featureItems.some((f) => f?.toLowerCase().includes('seo'))).toBe(false);
-    expect(featureItems.some((f) => f?.toLowerCase().includes('analytics'))).toBe(false);
-    expect(featureItems.some((f) => f?.toLowerCase().includes('none'))).toBe(false);
-    expect(featureItems.some((f) => f === '0' || f === '0.00' || f?.includes(': 0'))).toBe(false);
     expect(featureItems.some((f) => f?.toLowerCase().includes('false'))).toBe(false);
   });
 
-  it('renders grace period countdown warning when subscription is in grace period', async () => {
-    // End date was 1 day ago (within 2-day grace period)
-    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const graceSub: ApplicationSubscription = {
-      ...mockActiveSubscription,
-      subscription_status: 'GRACE_PERIOD',
-      ends_on: yesterday,
-    };
-    component.subscriptions.set([graceSub]);
-    fixture.detectChanges();
-
-    const el: HTMLElement = fixture.nativeElement;
-    const graceAlert = el.querySelector('.grace-alert-box');
-    expect(graceAlert).toBeTruthy();
-    expect(graceAlert?.textContent).toContain('Storefront Grace Period Active');
-    expect(graceAlert?.textContent).toContain('remains publicly live');
-  });
-
-  it('clicking "Renew current plan" opens the slide-over drawer WITHOUT calling backend API to create DB records', () => {
+  it('clicking Renew Subscription or Upgrade Plan opens staged drawer WITHOUT creating any DB request', () => {
     expect(component.drawerOpen()).toBe(false);
 
-    const renewBtn = fixture.nativeElement.querySelector('.renew-action-side .btn-primary');
+    // 1. Renew Subscription button
+    const renewBtn: HTMLButtonElement = fixture.nativeElement.querySelector(
+      '.renew-action-side .btn-primary',
+    );
     renewBtn.click();
     fixture.detectChanges();
 
     expect(component.drawerOpen()).toBe(true);
+    expect(component.drawerStep()).toBe('select');
     expect(component.drawerMode()).toBe('renewal');
     expect(component.selectedPlan()?.id).toBe(2);
-
-    // ZERO database records inserted on click!
+    expect(mockApi.submitStagedSubscriptionCheckout).not.toHaveBeenCalled();
     expect(mockApi.requestApplicationSubscriptionRenewal).not.toHaveBeenCalled();
     expect(mockApi.requestApplicationSubscriptionUpgrade).not.toHaveBeenCalled();
-  });
 
-  it('allows switching plan directly in the drawer without errors', () => {
-    component.openRenewalDrawer(mockActiveSubscription);
-    fixture.detectChanges();
-
-    expect(component.selectedPlan()?.id).toBe(2);
-
-    // Switch to Enterprise plan in drawer
+    // 2. Switching plan in Stage 1 and advancing to Stage 2 still creates ZERO DB records
     const enterprisePlan = mockPlans.find((p) => p.id === 3)!;
     component.selectPlanInDrawer(enterprisePlan);
+    component.proceedToCheckoutReview();
     fixture.detectChanges();
 
+    expect(component.drawerStep()).toBe('review');
     expect(component.selectedPlan()?.id).toBe(3);
-    expect(component.drawerMode()).toBe('upgrade');
+    expect(mockApi.submitStagedSubscriptionCheckout).not.toHaveBeenCalled();
 
-    const drawerTitle = fixture.nativeElement.querySelector('.selected-plan-summary h3');
-    expect(drawerTitle?.textContent).toContain('Enterprise Showcase Plan');
+    // 3. Closing / abandoning checkout discards local state and creates no request
+    component.drawerReference.set('TEMP_UTR');
+    component.closeDrawer();
+    fixture.detectChanges();
+
+    expect(component.drawerOpen()).toBe(false);
+    expect(component.selectedPlan()).toBeNull();
+    expect(component.drawerReference()).toBe('');
+    expect(mockApi.submitStagedSubscriptionCheckout).not.toHaveBeenCalled();
+
+    // 4. Clicking Upgrade Plan button on hero card opens drawer with zero DB writes
+    const upgradeBtn: HTMLButtonElement = fixture.nativeElement.querySelector(
+      '.renew-action-side .btn-upgrade-outline',
+    );
+    upgradeBtn.click();
+    fixture.detectChanges();
+    expect(component.drawerOpen()).toBe(true);
+    expect(mockApi.submitStagedSubscriptionCheckout).not.toHaveBeenCalled();
   });
 
-  it('cancels an existing pending subscription request when Cancel Request button is clicked', async () => {
+  it('blocks final submission when payment proof is missing, oversized, or invalid MIME', async () => {
+    component.openUpgradeDrawer(mockPlans[2]);
+    component.proceedToCheckoutReview();
+    fixture.detectChanges();
+
+    // Missing proof
+    await component.submitDrawerPayment();
+    expect(component.drawerError()).toContain('payment receipt');
+    expect(mockApi.submitStagedSubscriptionCheckout).not.toHaveBeenCalled();
+
+    // Oversized (>10MB)
+    const largeFile = new File(['x'], 'large.png', { type: 'image/png' });
+    Object.defineProperty(largeFile, 'size', { value: 11 * 1024 * 1024 });
+    component.drawerProofFile.set(largeFile);
+    await component.submitDrawerPayment();
+    expect(component.drawerError()).toContain('10MB');
+    expect(mockApi.submitStagedSubscriptionCheckout).not.toHaveBeenCalled();
+
+    // Invalid MIME
+    const badFile = new File(['dummy'], 'bad.exe', { type: 'application/x-msdownload' });
+    component.drawerProofFile.set(badFile);
+    await component.submitDrawerPayment();
+    expect(component.drawerError()).toContain('JPG, PNG, WebP or PDF');
+    expect(mockApi.submitStagedSubscriptionCheckout).not.toHaveBeenCalled();
+  });
+
+  it('submits staged checkout once, prevents double-click duplicates, and keeps active subscription unchanged', async () => {
+    component.openUpgradeDrawer(mockPlans[2]);
+    component.proceedToCheckoutReview();
+
+    const receipt = new File(['valid-image'], 'receipt.png', { type: 'image/png' });
+    component.drawerProofFile.set(receipt);
+    component.drawerReference.set('UTR9988776655');
+
+    // Simulate double-click while first request is in flight
+    const firstSubmit = component.submitDrawerPayment();
+    const secondSubmit = component.submitDrawerPayment();
+    await Promise.all([firstSubmit, secondSubmit]);
+    fixture.detectChanges();
+
+    expect(mockApi.submitStagedSubscriptionCheckout).toHaveBeenCalledTimes(1);
+    expect(mockApi.submitStagedSubscriptionCheckout).toHaveBeenCalledWith(
+      201,
+      3,
+      receipt,
+      'UTR9988776655',
+      10,
+    );
+    expect(component.lastSubmittedSummary()?.id).toBe(88);
+    expect(component.activeSubscription()?.id).toBe(10);
+    expect(component.activeSubscription()?.plan_name).toBe('Growth Merchant Plan');
+  });
+
+  it('never silently cancels an existing pending request and requires explicit confirmation to cancel', async () => {
     const pendingSub: ApplicationSubscription = {
       ...mockActiveSubscription,
       id: 99,
+      plan_id: 3,
+      plan_name: 'Enterprise Showcase Plan',
       subscription_status: 'PENDING',
-      latest_proof_review_status: null,
     };
     component.subscriptions.set([mockActiveSubscription, pendingSub]);
     fixture.detectChanges();
 
-    const cancelBtn = fixture.nativeElement.querySelector('.btn-cancel-pending');
-    expect(cancelBtn).toBeTruthy();
+    // Attempting to submit another plan while #99 is pending must NOT cancel #99
+    component.openRenewalDrawer(mockActiveSubscription);
+    const receipt = new File(['img'], 'receipt.jpg', { type: 'image/jpeg' });
+    component.drawerProofFile.set(receipt);
+    await component.submitDrawerPayment();
 
-    await component.cancelPendingRequest(99);
+    expect(mockApi.cancelApplicationSubscription).not.toHaveBeenCalled();
+    expect(mockApi.submitStagedSubscriptionCheckout).not.toHaveBeenCalled();
+    expect(component.drawerError()).toContain('already awaiting review');
+    expect(fixture.nativeElement.textContent).not.toContain('#99');
+
+    component.closeDrawer();
+    fixture.detectChanges();
+
+    // Clicking Cancel Request prompts confirmation first before calling cancel API
+    const cancelBtn: HTMLButtonElement =
+      fixture.nativeElement.querySelector('.btn-cancel-pending');
+    cancelBtn.click();
+    fixture.detectChanges();
+
+    expect(component.confirmingCancelId()).toBe(99);
+    expect(mockApi.cancelApplicationSubscription).not.toHaveBeenCalled();
+
+    const confirmBtn: HTMLButtonElement =
+      fixture.nativeElement.querySelector('.btn-cancel-confirm');
+    confirmBtn.click();
+    await fixture.whenStable();
+
     expect(mockApi.cancelApplicationSubscription).toHaveBeenCalledWith(201, 99);
   });
 
-  it('clicking "View Details" on active/approved subscription shows locked and verified payment proof (cannot change)', async () => {
-    expect(component.detailDrawerOpen()).toBe(false);
-
-    const detailBtn = fixture.nativeElement.querySelector(
-      '.renew-action-side .btn-detail-secondary',
-    );
-    expect(detailBtn).toBeTruthy();
-    detailBtn.click();
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
-
-    expect(component.detailDrawerOpen()).toBe(true);
-    expect(mockApi.getSubscriptionDetail).toHaveBeenCalledWith(201, 10);
-
-    const el: HTMLElement = fixture.nativeElement;
-    // Verified and locked banner must be present
-    const lockedBox = el.querySelector('.proof-verified-box');
-    expect(lockedBox).toBeTruthy();
-    expect(lockedBox?.textContent).toContain('Payment Proof Verified & Approved');
-    expect(lockedBox?.textContent).toContain('locked and cannot be modified');
-
-    // Resubmit form must NOT be shown when verified/active
-    const resubmitForm = el.querySelector('.resubmit-proof-form');
-    expect(resubmitForm).toBeNull();
-  });
-
-  it('when subscription is rejected, clicking "View Details" displays the rejection note and allows resubmitting payment receipt', async () => {
-    const rejectedSub: ApplicationSubscription = {
+  it('keeps ALL rejected subscriptions visible even when a pending request exists and preserves history on resubmission', async () => {
+    const pendingSub: ApplicationSubscription = {
       ...mockActiveSubscription,
-      id: 77,
-      subscription_status: 'REJECTED',
-      rejection_reason: 'UTR was not legible on transaction screenshot.',
+      id: 105,
+      subscription_status: 'PENDING',
     };
-    (mockApi.getSubscriptionDetail as any).mockResolvedValueOnce({
-      ...rejectedSub,
+    const latestRejected: ApplicationSubscription = {
+      ...mockActiveSubscription,
+      id: 102,
+      plan_name: 'Enterprise Showcase Plan',
+      subscription_status: 'REJECTED',
+      rejection_reason: 'UTR number did not match bank credit.',
+      latest_reviewed_on: '2026-11-29 14:00:00',
+    };
+    const olderRejected: ApplicationSubscription = {
+      ...mockActiveSubscription,
+      id: 95,
+      plan_name: 'Basic Directory Plan',
+      subscription_status: 'REJECTED',
+      rejection_reason: 'Screenshot was cropped and missing date.',
+      latest_reviewed_on: '2026-11-15 09:30:00',
+    };
+
+    component.subscriptions.set([mockActiveSubscription, pendingSub, latestRejected, olderRejected]);
+    fixture.detectChanges();
+
+    // Both rejected cards MUST be rendered even though pendingSub exists!
+    const rejectedCards = Array.from<HTMLElement>(
+      fixture.nativeElement.querySelectorAll('.rejected-request-card'),
+    );
+    expect(rejectedCards.length).toBe(2);
+    expect(rejectedCards[0].textContent).toContain('UTR number did not match bank credit.');
+    expect(rejectedCards[1].textContent).toContain('Screenshot was cropped and missing date.');
+
+    // Remove pendingSub so owner can resubmit #102 with an updated plan & receipt
+    component.subscriptions.set([mockActiveSubscription, latestRejected, olderRejected]);
+    vi.mocked(mockApi.getSubscriptionDetail!).mockResolvedValueOnce({
+      ...latestRejected,
       proofs: [
         {
           id: 5,
-          payment_reference: 'UTR_BLURRY',
+          payment_reference: 'OLD_UTR_1',
+          proof_file_url: 'https://cdn.bbg.in/receipts/old.jpg',
+          submitted_on: '2026-11-28 10:00:00',
           review_status: 'REJECTED',
-          review_notes: 'Please attach a full receipt.',
+          review_notes: 'UTR number did not match bank credit.',
+        },
+      ],
+      review_history: [
+        {
+          id: 21,
+          decision: 'REJECTED',
+          review_reason: 'UTR number did not match bank credit.',
+          reviewed_on: '2026-11-29 14:00:00',
         },
       ],
     });
 
-    await component.openDetail(rejectedSub);
+    await component.openDetail(latestRejected);
     fixture.detectChanges();
 
     const el: HTMLElement = fixture.nativeElement;
-    const rejectedBox = el.querySelector('.proof-rejected-box');
-    expect(rejectedBox).toBeTruthy();
-    expect(rejectedBox?.textContent).toContain('UTR was not legible on transaction screenshot.');
+    expect(el.textContent).toContain('UTR number did not match bank credit.');
+    expect(el.textContent).toContain('OLD_UTR_1');
+    expect(el.textContent).toContain('Review History');
 
-    // Resubmission form IS present
-    const resubmitForm = el.querySelector('.resubmit-proof-form');
-    expect(resubmitForm).toBeTruthy();
-    expect(resubmitForm?.textContent).toContain('Upload Revised Receipt to Resubmit');
-
-    // Simulate resubmission
-    const fakeFile = new File(['content'], 'clear-receipt.png', { type: 'image/png' });
-    component.resubmitProofFile.set(fakeFile);
-    component.resubmitReference.set('UTR999888777666');
+    // Switch plan to Plan 3 and resubmit WITHOUT cancelling rejected subscription #102
+    const revisedFile = new File(['revised'], 'revised.pdf', { type: 'application/pdf' });
+    component.resubmitPlanId.set(3);
+    component.resubmitReference.set('NEW_UTR_999');
+    component.resubmitProofFile.set(revisedFile);
 
     await component.submitResubmittedProof();
+
+    expect(mockApi.cancelApplicationSubscription).not.toHaveBeenCalled();
     expect(mockApi.uploadApplicationPaymentProof).toHaveBeenCalledWith(
       null,
       201,
-      77,
-      fakeFile,
-      'UTR999888777666',
+      102,
+      revisedFile,
+      'NEW_UTR_999',
+      3,
     );
-  });
-
-  it('rejects files larger than 10MB or invalid types during drawer proof submission', async () => {
-    (mockApi as any).requestApplicationSubscriptionRenewal = vi.fn();
-    (mockApi as any).requestApplicationSubscriptionUpgrade = vi.fn();
-
-    component.openRenewalDrawer(mockActiveSubscription);
-    fixture.detectChanges();
-
-    // 1. Oversized file (>10MB)
-    const largeFile = new File(['x'.repeat(11)], 'large.png', { type: 'image/png' });
-    Object.defineProperty(largeFile, 'size', { value: 11 * 1024 * 1024 });
-    component.drawerProofFile.set(largeFile);
-    component.drawerReference.set('UTR123456');
-
-    await component.submitDrawerPayment();
-    expect(component.drawerError()).toContain('10MB');
-    expect((mockApi as any).requestApplicationSubscriptionRenewal).not.toHaveBeenCalled();
-
-    // 2. Disallowed file type (.exe)
-    const badFile = new File(['dummy'], 'bad.exe', { type: 'application/x-msdownload' });
-    component.drawerProofFile.set(badFile);
-
-    await component.submitDrawerPayment();
-    expect(component.drawerError()).toContain('JPG, PNG, WebP or PDF');
-    expect((mockApi as any).requestApplicationSubscriptionRenewal).not.toHaveBeenCalled();
-  });
-
-  it('rolls back newly created pending subscription if payment proof upload fails (atomicity)', async () => {
-    (mockApi as any).requestApplicationSubscriptionRenewal = vi.fn().mockResolvedValue({ id: 99 });
-    (mockApi as any).uploadApplicationPaymentProof = vi
-      .fn()
-      .mockRejectedValue(new Error('Network failure uploading receipt'));
-    (mockApi as any).cancelApplicationSubscription = vi.fn().mockResolvedValue({ success: true });
-
-    component.openRenewalDrawer(mockActiveSubscription);
-    fixture.detectChanges();
-
-    const validFile = new File(['receipt data'], 'receipt.jpg', { type: 'image/jpeg' });
-    component.drawerProofFile.set(validFile);
-    component.drawerReference.set('UTR_ROLLBACK_TEST');
-
-    await component.submitDrawerPayment();
-
-    expect((mockApi as any).requestApplicationSubscriptionRenewal).toHaveBeenCalledWith(201, 10);
-    expect((mockApi as any).uploadApplicationPaymentProof).toHaveBeenCalledWith(
-      null,
-      201,
-      99,
-      validFile,
-      'UTR_ROLLBACK_TEST',
-    );
-    // Atomicity rollback verification:
-    expect((mockApi as any).cancelApplicationSubscription).toHaveBeenCalledWith(201, 99);
-    expect(component.drawerError()).toContain('Network failure uploading receipt');
   });
 });

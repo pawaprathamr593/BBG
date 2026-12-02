@@ -41,8 +41,10 @@ final class SubscriptionController
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
         $getActions = [
             '/api/v1/subscriptions/plans/list' => 'listActivePlans',
+            '/api/v1/subscriptions/payment-instructions' => 'getPaymentInstructions',
             '/api/v1/subscriptions/application/current' => 'getApplicationSubscription',
             '/api/v1/subscriptions/application/list' => 'listApplicationSubscriptions',
+            '/api/v1/subscriptions/application/detail' => 'getApplicationSubscriptionDetail',
             '/api/v1/subscriptions/mine/list' => 'listMySubscriptions',
             '/api/v1/subscriptions/mine/detail' => 'getMySubscription',
         ];
@@ -51,6 +53,9 @@ final class SubscriptionController
             '/api/v1/subscriptions/application/request' => 'requestApplicationSubscription',
             '/api/v1/subscriptions/application/upgrade/request' => 'requestApplicationSubscriptionUpgrade',
             '/api/v1/subscriptions/application/renewal/request' => 'requestApplicationSubscriptionRenewal',
+            '/api/v1/subscriptions/application/cancel' => 'cancelApplicationSubscription',
+            '/api/v1/subscriptions/application/checkout/upload-url' => 'generateStagedCheckoutProofUploadUrl',
+            '/api/v1/subscriptions/application/checkout/submit' => 'submitApplicationSubscriptionCheckout',
             '/api/v1/subscriptions/application/proofs/upload-url' => 'generateApplicationProofUploadUrl',
             '/api/v1/subscriptions/application/proofs/submit' => 'submitApplicationSubscriptionProof',
             '/api/v1/subscriptions/renewal/request' => 'requestSubscriptionRenewal',

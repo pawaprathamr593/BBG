@@ -62,7 +62,7 @@ import { getWorkspaceNavGroups, getWorkspaceNavItems } from './workspace-navigat
       }
       .workspace-topbar {
         position: relative;
-        z-index: 1002;
+        z-index: 1200;
         display: flex;
         flex: 0 0 var(--workspace-topbar);
         height: var(--workspace-topbar);
@@ -90,9 +90,10 @@ import { getWorkspaceNavGroups, getWorkspaceNavItems } from './workspace-navigat
         text-decoration: none;
       }
       .workspace-brand-img {
-        height: 28px;
+        height: 38px;
         width: auto;
-        max-width: 40px;
+        max-width: 48px;
+        border-radius: 6px;
         object-fit: contain;
         display: block;
       }
@@ -625,8 +626,9 @@ import { getWorkspaceNavGroups, getWorkspaceNavItems } from './workspace-navigat
           gap: 8px;
         }
         .workspace-brand-img {
-          height: 24px;
-          max-width: 34px;
+          height: 32px;
+          max-width: 40px;
+          border-radius: 5px;
           flex-shrink: 0;
         }
         .brand-titles {

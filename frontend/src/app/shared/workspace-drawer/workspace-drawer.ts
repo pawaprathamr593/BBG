@@ -11,9 +11,12 @@ import {
   output,
 } from '@angular/core';
 
+import { StatusBadgeComponent } from '../components/status-badge/status-badge.component';
+
 @Component({
   selector: 'app-workspace-drawer',
   standalone: true,
+  imports: [StatusBadgeComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './workspace-drawer.html',
   styleUrl: './workspace-drawer.scss',
@@ -23,7 +26,8 @@ export class WorkspaceDrawer {
   readonly title = input.required<string>();
   readonly description = input('');
   readonly eyebrow = input('');
-  readonly width = input<'standard' | 'compact'>('standard');
+  readonly status = input('');
+  readonly width = input<'standard' | 'wide' | 'compact'>('standard');
   readonly offsetHeader = input(false);
   readonly closed = output<void>();
 

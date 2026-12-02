@@ -1,21 +1,46 @@
 <section class="business-profile" aria-labelledby="business-profile-heading">
   <header class="profile-heading">
-    <div class="heading-content">
-      <span class="eyebrow">BUSINESS WORKSPACE</span>
-      <h2 id="business-profile-heading">Business Profile</h2>
-      <p class="heading-desc">
-        Review your registered identity, contact information, address and approval details.
-      </p>
+    <div class="heading-brand-row">
+      <div class="bbg-detail-avatar">
+        @if (logoUrl(); as logo) {
+          <img
+            [src]="logo"
+            [alt]="display(business()['business_name']) + ' logo'"
+            (error)="markBroken(logo)"
+            (click)="openLightbox(logo, display(business()['business_name']) + ' Logo')"
+          />
+        } @else {
+          <span>{{ initials() }}</span>
+        }
+      </div>
+      <div class="heading-content">
+        <span class="eyebrow">BUSINESS WORKSPACE</span>
+        <h2 id="business-profile-heading">{{ display(business()['business_name']) }}</h2>
+        <p class="heading-desc">
+          Review your registered identity, contact information, address, and approval details.
+        </p>
+      </div>
     </div>
     <div class="profile-actions">
       <app-status-badge [status]="status()" />
       @if (canEdit()) {
         <button type="button" class="edit-btn" (click)="edit()">
-          <span class="btn-icon">✎</span> Edit Profile
+          <span class="btn-icon" aria-hidden="true">✎</span> Edit Profile
         </button>
       }
     </div>
   </header>
+
+  @if (coverUrl(); as cover) {
+    <div class="bbg-detail-cover profile-cover-banner">
+      <img
+        [src]="cover"
+        [alt]="display(business()['business_name']) + ' cover banner'"
+        (error)="markBroken(cover)"
+        (click)="openLightbox(cover, display(business()['business_name']) + ' Cover Banner')"
+      />
+    </div>
+  }
 
   @for (group of groups; track group.title) {
     <section class="profile-group" [attr.aria-label]="group.title">
@@ -24,7 +49,7 @@
         @for (field of group.fields; track field.key) {
           <article class="detail-card" [class.wide]="field.wide">
             <span class="detail-label">{{ field.label }}</span>
-            <strong class="detail-value">{{ display(business()[field.key]) }}</strong>
+            <strong class="detail-value">{{ display(business()[field.key], field.key) }}</strong>
           </article>
         }
       </div>
@@ -35,13 +60,53 @@
 <app-workspace-drawer
   [open]="drawerOpen()"
   title="Edit Business Profile"
-  description="Update the business details supported by your current BBG profile."
+  description="Update your registered business contact channels, description, and premises address."
   eyebrow="BUSINESS PROFILE"
+  width="wide"
+  [status]="status()"
   (closed)="drawerOpen.set(false)"
 >
-  <form class="profile-form" (ngSubmit)="save()">
-    <label class="form-field">
-      <span class="field-label">Business name <span class="required">*</span></span>
+  <form class="bbg-drawer-form" (ngSubmit)="save()">
+    <div class="bbg-detail-hero">
+      @if (coverUrl(); as cover) {
+        <div class="bbg-detail-cover">
+          <img
+            [src]="cover"
+            alt="Business cover preview"
+            (error)="markBroken(cover)"
+            (click)="openLightbox(cover, display(business()['business_name']) + ' Cover Banner')"
+          />
+        </div>
+      }
+      <div class="bbg-detail-hero-body">
+        <div class="bbg-detail-avatar">
+          @if (logoUrl(); as logo) {
+            <img
+              [src]="logo"
+              alt="Business logo preview"
+              (error)="markBroken(logo)"
+              (click)="openLightbox(logo, display(business()['business_name']) + ' Logo')"
+            />
+          } @else {
+            <span>{{ initials() }}</span>
+          }
+        </div>
+        <div class="bbg-detail-hero-copy">
+          <h3>{{ form().business_name || display(business()['business_name']) }}</h3>
+          <div class="bbg-detail-pill-row">
+            @if (business()['tenant_code']) {
+              <span class="bbg-code-pill">{{ business()['tenant_code'] }}</span>
+            }
+            @if (business()['business_slug']) {
+              <span class="bbg-code-pill">@{{ business()['business_slug'] }}</span>
+            }
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <label class="bbg-field">
+      <span class="bbg-field-label">Business name <span class="bbg-required">*</span></span>
       <input
         type="text"
         name="businessName"
@@ -49,140 +114,133 @@
         (ngModelChange)="updateField('business_name', $event)"
         maxlength="180"
         required
-        class="form-input"
         placeholder="e.g. Acme Enterprises"
       />
     </label>
 
-    <div class="form-row">
-      <label class="form-field">
-        <span class="field-label">Business email</span>
+    <div class="bbg-form-grid-2">
+      <label class="bbg-field">
+        <span class="bbg-field-label">Business email <span class="bbg-optional">(Optional)</span></span>
         <input
           type="email"
           name="businessEmail"
           [ngModel]="form().business_email"
           (ngModelChange)="updateField('business_email', $event)"
           maxlength="190"
-          class="form-input"
           placeholder="contact@business.in"
         />
       </label>
-      <label class="form-field">
-        <span class="field-label">Business phone</span>
+      <label class="bbg-field">
+        <span class="bbg-field-label">Business phone <span class="bbg-optional">(Optional)</span></span>
         <input
           type="tel"
           name="businessPhone"
           [ngModel]="form().business_phone"
           (ngModelChange)="updateField('business_phone', $event)"
           maxlength="25"
-          class="form-input"
           placeholder="+91 98765 43210"
         />
       </label>
     </div>
 
-    <label class="form-field">
-      <span class="field-label">WhatsApp number</span>
+    <label class="bbg-field">
+      <span class="bbg-field-label">WhatsApp number <span class="bbg-optional">(Optional)</span></span>
       <input
         type="tel"
         name="whatsappNumber"
         [ngModel]="form().whatsapp_number"
         (ngModelChange)="updateField('whatsapp_number', $event)"
         maxlength="25"
-        class="form-input"
         placeholder="+919876543210"
       />
-      <small class="field-hint"
-        >Use 8–15 digits, optionally prefixed with + for international format.</small
-      >
+      <small class="bbg-field-hint">
+        Use 8–15 digits, optionally prefixed with + for international format.
+      </small>
     </label>
 
-    <label class="form-field">
-      <span class="field-label">Business description</span>
+    <label class="bbg-field">
+      <span class="bbg-field-label">Business description <span class="bbg-optional">(Optional)</span></span>
       <textarea
         name="businessDescription"
         [ngModel]="form().business_description"
         (ngModelChange)="updateField('business_description', $event)"
         maxlength="5000"
         rows="4"
-        class="form-textarea"
         placeholder="Describe what your business does and the products or services you offer…"
       ></textarea>
     </label>
 
-    <label class="form-field">
-      <span class="field-label">Address line 1</span>
-      <input
-        type="text"
-        name="addressLine1"
-        [ngModel]="form().address_line_1"
-        (ngModelChange)="updateField('address_line_1', $event)"
-        maxlength="190"
-        class="form-input"
-        placeholder="Shop, building or street address"
-      />
-    </label>
+    <div class="bbg-form-section">
+      <h4 class="bbg-form-section-title">Registered Business Address</h4>
+      <label class="bbg-field">
+        <span class="bbg-field-label">Address line 1 <span class="bbg-optional">(Optional)</span></span>
+        <input
+          type="text"
+          name="addressLine1"
+          [ngModel]="form().address_line_1"
+          (ngModelChange)="updateField('address_line_1', $event)"
+          maxlength="190"
+          placeholder="Shop, building, or street address"
+        />
+      </label>
 
-    <label class="form-field">
-      <span class="field-label">Address line 2</span>
-      <input
-        type="text"
-        name="addressLine2"
-        [ngModel]="form().address_line_2"
-        (ngModelChange)="updateField('address_line_2', $event)"
-        maxlength="190"
-        class="form-input"
-        placeholder="Area, landmark or suite"
-      />
-    </label>
+      <label class="bbg-field">
+        <span class="bbg-field-label">Address line 2 <span class="bbg-optional">(Optional)</span></span>
+        <input
+          type="text"
+          name="addressLine2"
+          [ngModel]="form().address_line_2"
+          (ngModelChange)="updateField('address_line_2', $event)"
+          maxlength="190"
+          placeholder="Area, landmark, or suite"
+        />
+      </label>
 
-    <div class="form-row three-col">
-      <label class="form-field">
-        <span class="field-label">City</span>
-        <input
-          type="text"
-          name="city"
-          [ngModel]="form().city"
-          (ngModelChange)="updateField('city', $event)"
-          maxlength="100"
-          class="form-input"
-          placeholder="City"
-        />
-      </label>
-      <label class="form-field">
-        <span class="field-label">State</span>
-        <input
-          type="text"
-          name="state"
-          [ngModel]="form().state"
-          (ngModelChange)="updateField('state', $event)"
-          maxlength="100"
-          class="form-input"
-          placeholder="State"
-        />
-      </label>
-      <label class="form-field">
-        <span class="field-label">Postal code</span>
-        <input
-          type="text"
-          name="postalCode"
-          [ngModel]="form().postal_code"
-          (ngModelChange)="updateField('postal_code', $event)"
-          maxlength="15"
-          class="form-input"
-          placeholder="e.g. 560001"
-        />
-      </label>
+      <div class="bbg-form-grid-3">
+        <label class="bbg-field">
+          <span class="bbg-field-label">City</span>
+          <input
+            type="text"
+            name="city"
+            [ngModel]="form().city"
+            (ngModelChange)="updateField('city', $event)"
+            maxlength="100"
+            placeholder="City"
+          />
+        </label>
+        <label class="bbg-field">
+          <span class="bbg-field-label">State</span>
+          <input
+            type="text"
+            name="state"
+            [ngModel]="form().state"
+            (ngModelChange)="updateField('state', $event)"
+            maxlength="100"
+            placeholder="State"
+          />
+        </label>
+        <label class="bbg-field">
+          <span class="bbg-field-label">Postal code</span>
+          <input
+            type="text"
+            name="postalCode"
+            [ngModel]="form().postal_code"
+            (ngModelChange)="updateField('postal_code', $event)"
+            maxlength="15"
+            placeholder="e.g. 411021"
+          />
+        </label>
+      </div>
     </div>
 
     @if (error()) {
-      <p class="module-error" role="alert">{{ error() }}</p>
+      <p class="bbg-drawer-alert error" role="alert">{{ error() }}</p>
     }
 
-    <footer class="drawer-footer">
+    <footer class="bbg-drawer-footer">
       <button
         type="button"
-        class="btn-secondary"
+        class="bbg-btn-secondary"
         (click)="drawerOpen.set(false)"
         [disabled]="saving()"
       >
@@ -190,7 +248,7 @@
       </button>
       <button
         type="submit"
-        class="btn-primary"
+        class="bbg-btn-primary"
         [disabled]="saving() || !form().business_name.trim()"
       >
         {{ saving() ? 'Saving…' : 'Save Changes' }}
@@ -198,3 +256,26 @@
     </footer>
   </form>
 </app-workspace-drawer>
+
+@if (lightboxMedia(); as media) {
+  <div
+    class="bbg-lightbox-backdrop"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Enlarged business image"
+    (click)="closeLightbox()"
+  >
+    <div class="bbg-lightbox-inner" (click)="$event.stopPropagation()">
+      <button
+        type="button"
+        class="bbg-lightbox-close"
+        aria-label="Close image preview"
+        (click)="closeLightbox()"
+      >
+        ×
+      </button>
+      <img [src]="media.url" [alt]="media.caption" />
+      <span class="bbg-lightbox-caption">{{ media.caption }}</span>
+    </div>
+  </div>
+}

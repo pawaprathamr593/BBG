@@ -123,14 +123,16 @@
       />
     }
 
-    @if (section() === 'subscriptions' && plans().length) {
-      <app-subscription-plans-module
-        [plans]="plans()"
-        [canRequest]="canRequestSubscriptionChange()"
-        [busy]="busy()"
-        [pendingPlanId]="pendingPlanId()"
-        (planRequested)="requestPlan($event)"
+    @if (section() === 'subscriptions' && activeTenantId()) {
+      <app-business-subscription-management
+        [tenantIdInput]="activeTenantId()"
+        [embedded]="true"
+        [canManage]="canRequestSubscriptionChange()"
       />
+    }
+
+    @if (section() === 'subscription-approval') {
+      <app-admin-subscription-review [canApprove]="can('subscription.approve')" />
     }
 
     @if (section() === 'categories') {
@@ -154,6 +156,7 @@
       <app-moderation-history-module [items]="moderationHistoryItems()" />
     }
     @if (section() === 'business-approval' && can('business.view')) {
+      <app-admin-business-management [canApprove]="can('business.approve')" />
       <app-admin-pan-compliance [canApprove]="can('business.approve')" />
     }
     @if (
@@ -162,6 +165,9 @@
         !activeTenantId()
       ) &&
       section() !== 'categories' &&
+      section() !== 'subscriptions' &&
+      section() !== 'subscription-approval' &&
+      section() !== 'business-approval' &&
       (filteredItems().length || totalItems() > 0)
     ) {
       <app-workspace-records-module
@@ -188,8 +194,10 @@
         !activeTenantId()
       ) &&
       section() !== 'categories' &&
-      !summaryEntries().length &&
-      !(section() === 'subscriptions' && plans().length)
+      section() !== 'subscriptions' &&
+      section() !== 'subscription-approval' &&
+      section() !== 'business-approval' &&
+      !summaryEntries().length
     ) {
       <section class="state-panel empty">
         <span class="state-icon">⌑</span><strong>Nothing to show yet</strong>
@@ -200,317 +208,867 @@
   <app-workspace-drawer
     [open]="recordDetail() !== null"
     [title]="recordDetailTitle()"
-    description="Review the available information for this record."
+    description="Review structured information and available actions for this record."
     eyebrow="RECORD DETAILS"
+    width="wide"
+    [status]="recordDetail() ? statusOf(detailEntityOf(recordDetail()!)) : ''"
     (closed)="recordDetail.set(null)"
   >
     @if (recordDetail(); as detail) {
-      <div class="record-detail-content">
+      <div class="bbg-detail-stack">
         @if (section() === 'business-approval') {
-          <div class="business-review-hero">
-            @if (detail['cover_image_url']) {
-              <div class="business-review-cover">
-                <img [src]="asUrl(detail['cover_image_url'])" alt="Business cover preview" />
+          <div class="bbg-detail-hero">
+            @if (detail['cover_image_url'] && !isImageBroken(detail['cover_image_url'])) {
+              <div class="bbg-detail-cover">
+                <img
+                  [src]="asUrl(detail['cover_image_url'])"
+                  [alt]="displayText(detail['business_name'], 'Business') + ' cover banner'"
+                  (error)="markBrokenImage(detail['cover_image_url'])"
+                  (click)="openLightbox(detail['cover_image_url'], displayText(detail['business_name'], 'Business cover'))"
+                />
               </div>
             }
-            <div class="business-review-brand">
-              @if (detail['logo_url']) {
-                <img class="business-review-logo" [src]="asUrl(detail['logo_url'])" alt="Logo" />
-              } @else {
-                <div class="business-review-logo-placeholder">
-                  {{ initials(detail['business_name']) }}
-                </div>
-              }
-              <div class="business-review-heading">
-                <h2>{{ detail['business_name'] || 'Business Name' }}</h2>
-                <div class="business-review-meta">
-                  <span [class]="statusClass(statusOf(detail))">
-                    {{ humanize(statusOf(detail)) }}
-                  </span>
-                  @if (detail['category_name']) {
+            <div class="bbg-detail-hero-body">
+              <div class="bbg-detail-avatar">
+                @if (detail['logo_url'] && !isImageBroken(detail['logo_url'])) {
+                  <img
+                    [src]="asUrl(detail['logo_url'])"
+                    [alt]="displayText(detail['business_name'], 'Business') + ' logo'"
+                    (error)="markBrokenImage(detail['logo_url'])"
+                    (click)="openLightbox(detail['logo_url'], displayText(detail['business_name'], 'Business logo'))"
+                  />
+                } @else {
+                  <span>{{ initials(detail['business_name']) }}</span>
+                }
+              </div>
+              <div class="bbg-detail-hero-copy">
+                <h3>{{ displayText(detail['business_name'], 'Unnamed Business') }}</h3>
+                <div class="bbg-detail-pill-row">
+                  <app-status-badge [status]="statusOf(detail) || 'PENDING'" />
+                  @if (hasDisplayValue(detail['tenant_code'])) {
+                    <span class="bbg-code-pill">{{ detail['tenant_code'] }}</span>
+                  }
+                  @if (hasDisplayValue(detail['category_name'])) {
                     <span class="category-pill">{{ detail['category_name'] }}</span>
                   }
-                  @if (detail['business_slug']) {
-                    <small>@{{ detail['business_slug'] }}</small>
+                  @if (hasDisplayValue(detail['business_slug'])) {
+                    <span class="bbg-code-pill">@{{ detail['business_slug'] }}</span>
                   }
                 </div>
               </div>
             </div>
-            @if (detail['business_description']) {
-              <p class="business-review-desc">{{ detail['business_description'] }}</p>
-            }
           </div>
 
-          <section class="record-detail-section">
-            <h3>Applicant & Ownership Details</h3>
-            <div class="review-detail-grid">
-              <div>
-                <span>Owner Full Name</span>
-                <strong>{{ detail['owner_name'] || '—' }}</strong>
+          <section class="bbg-detail-section">
+            <div class="bbg-detail-section-header">
+              <h3>Business Details</h3>
+            </div>
+            <div class="bbg-detail-grid">
+              <div class="bbg-detail-item">
+                <span class="item-label">Business Category</span>
+                <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['category_name'])">
+                  {{ displayText(detail['category_name']) }}
+                </span>
               </div>
-              <div>
-                <span>Owner Account Email</span>
-                <strong>{{ detail['owner_email'] || '—' }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Workspace Type</span>
+                <span class="item-value">
+                  {{ humanize(displayText(detail['tenant_type'], 'Business')) }}
+                </span>
               </div>
-              <div>
-                <span>Owner Mobile Number</span>
-                <strong>{{ detail['owner_mobile'] || '—' }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Approval Status</span>
+                <span class="item-value">{{ humanize(statusOf(detail) || 'PENDING') }}</span>
               </div>
-              <div>
-                <span>Application Date</span>
-                <strong>{{ formatValue(detail['created_at']) }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Publication Status</span>
+                <span class="item-value">
+                  {{ humanize(displayText(detail['publication_status'], 'Draft')) }}
+                </span>
+              </div>
+              <div class="bbg-detail-item span-full">
+                <span class="item-label">Business Description</span>
+                <span class="item-value is-prose" [class.is-empty]="!hasDisplayValue(detail['business_description'])">
+                  {{ displayText(detail['business_description'], 'No business description provided') }}
+                </span>
               </div>
             </div>
           </section>
 
-          <section class="record-detail-section">
-            <h3>Contact Channels</h3>
-            <div class="review-detail-grid">
-              <div>
-                <span>Business Public Email</span>
-                <strong>{{ detail['business_email'] || '—' }}</strong>
+          <section class="bbg-detail-section">
+            <div class="bbg-detail-section-header">
+              <h3>Owner Information</h3>
+            </div>
+            <div class="bbg-detail-grid">
+              <div class="bbg-detail-item">
+                <span class="item-label">Owner Name</span>
+                <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['owner_name'])">
+                  {{ displayText(detail['owner_name']) }}
+                </span>
               </div>
-              <div>
-                <span>Business Phone</span>
-                <strong>{{ detail['business_phone'] || '—' }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Email Address</span>
+                <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['owner_email'])">
+                  {{ displayText(detail['owner_email']) }}
+                </span>
               </div>
-              <div>
-                <span>WhatsApp Enquiry Number</span>
-                <strong>{{ detail['whatsapp_number'] || '—' }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Contact Number</span>
+                <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['owner_mobile'])">
+                  {{ displayText(detail['owner_mobile']) }}
+                </span>
+              </div>
+              <div class="bbg-detail-item">
+                <span class="item-label">Submitted On</span>
+                <span class="item-value">
+                  {{ formatDateDisplay(detail['created_on'] ?? detail['created_at']) }}
+                </span>
               </div>
             </div>
           </section>
 
-          <section class="record-detail-section">
-            <h3>Registered Premises & Location</h3>
-            <div class="review-detail-grid">
-              <div class="detail-value-wide">
-                <span>Premises Address</span>
-                <strong
-                  >{{ detail['address_line_1']
-                  }}{{ detail['address_line_2'] ? ', ' + detail['address_line_2'] : '' }}</strong
-                >
+          <section class="bbg-detail-section">
+            <div class="bbg-detail-section-header">
+              <h3>Business Contact &amp; Address</h3>
+            </div>
+            <div class="bbg-detail-grid">
+              <div class="bbg-detail-item">
+                <span class="item-label">Business Email</span>
+                <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['business_email'])">
+                  {{ displayText(detail['business_email']) }}
+                </span>
               </div>
-              <div>
-                <span>City & State</span>
-                <strong
-                  >{{ detail['city'] || '—'
-                  }}{{ detail['state'] ? ', ' + detail['state'] : '' }}</strong
-                >
+              <div class="bbg-detail-item">
+                <span class="item-label">Business Phone</span>
+                <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['business_phone'])">
+                  {{ displayText(detail['business_phone']) }}
+                </span>
               </div>
-              <div>
-                <span>Postal Code & Country</span>
-                <strong
-                  >{{ detail['postal_code'] || '—' }} ({{ detail['country_code'] || 'IN' }})</strong
-                >
+              <div class="bbg-detail-item">
+                <span class="item-label">WhatsApp Number</span>
+                <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['whatsapp_number'])">
+                  {{ displayText(detail['whatsapp_number']) }}
+                </span>
               </div>
-              @if (detail['latitude'] && detail['longitude']) {
-                <div>
-                  <span>GPS Coordinates</span>
-                  <strong>{{ detail['latitude'] }}, {{ detail['longitude'] }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">City &amp; State</span>
+                <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['city']) && !hasDisplayValue(detail['state'])">
+                  {{ hasDisplayValue(detail['city']) ? detail['city'] : 'Not provided' }}{{ hasDisplayValue(detail['state']) ? ', ' + detail['state'] : '' }}
+                </span>
+              </div>
+              <div class="bbg-detail-item span-full">
+                <span class="item-label">Registered Address</span>
+                <div class="bbg-detail-address-block">
+                  <span>
+                    {{ displayText(detail['address_line_1']) }}{{ hasDisplayValue(detail['address_line_2']) ? ', ' + detail['address_line_2'] : '' }}
+                  </span>
+                  <span>
+                    {{ displayText(detail['postal_code'], 'Postal code not provided') }} · {{ displayText(detail['country_code'], 'IN') }}
+                  </span>
                 </div>
-              }
+              </div>
             </div>
           </section>
 
-          @if (detail['rejection_reason']) {
-            <section class="record-detail-section">
-              <h3>Previous Review Notes</h3>
-              <div class="review-notes-box">
-                <p>{{ detail['rejection_reason'] }}</p>
+          @if (hasDisplayValue(detail['rejection_reason'])) {
+            <section class="bbg-detail-section">
+              <div class="bbg-detail-section-header">
+                <h3>Review Notes</h3>
+              </div>
+              <div class="bbg-drawer-alert error">{{ detail['rejection_reason'] }}</div>
+            </section>
+          }
+        } @else if (section() === 'members') {
+          <div class="bbg-detail-hero">
+            <div class="bbg-detail-hero-body">
+              <div class="bbg-detail-avatar is-round">
+                @if ((detail['profile_image'] || detail['avatar_url']) && !isImageBroken(detail['profile_image'] ?? detail['avatar_url'])) {
+                  <img
+                    [src]="asUrl(detail['profile_image'] ?? detail['avatar_url'])"
+                    [alt]="displayText(detail['full_name'] ?? detail['name'], 'Member') + ' photo'"
+                    (error)="markBrokenImage(detail['profile_image'] ?? detail['avatar_url'])"
+                    (click)="openLightbox(detail['profile_image'] ?? detail['avatar_url'], displayText(detail['full_name'] ?? detail['name'], 'Member photo'))"
+                  />
+                } @else {
+                  <span>{{ initials(detail['full_name'] || detail['name'] || 'U') }}</span>
+                }
+              </div>
+              <div class="bbg-detail-hero-copy">
+                <h3>{{ displayText(detail['full_name'] ?? detail['name'], 'Team Member') }}</h3>
+                <div class="bbg-detail-pill-row">
+                  <span class="role-pill">{{ humanize(asString(detail['role_code'] ?? 'STAFF')) }}</span>
+                  <app-status-badge [status]="statusOf(detail) || 'ACTIVE'" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <section class="bbg-detail-section">
+            <div class="bbg-detail-section-header">
+              <h3>Contact &amp; Membership Details</h3>
+            </div>
+            <div class="bbg-detail-grid">
+              <div class="bbg-detail-item">
+                <span class="item-label">Email Address</span>
+                <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['email'])">
+                  {{ displayText(detail['email']) }}
+                </span>
+              </div>
+              <div class="bbg-detail-item">
+                <span class="item-label">Mobile Number</span>
+                <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['mobile'])">
+                  {{ displayText(detail['mobile']) }}
+                </span>
+              </div>
+              <div class="bbg-detail-item">
+                <span class="item-label">Assigned Role</span>
+                <span class="item-value">{{ humanize(asString(detail['role_code'] ?? 'STAFF')) }}</span>
+              </div>
+              <div class="bbg-detail-item">
+                <span class="item-label">Joined Workspace</span>
+                <span class="item-value">
+                  {{ formatDateDisplay(detail['created_on'] ?? detail['created_at']) }}
+                </span>
+              </div>
+            </div>
+          </section>
+        } @else if (section() === 'platform-users') {
+          <div class="bbg-detail-hero">
+            <div class="bbg-detail-hero-body">
+              <div class="bbg-detail-avatar is-round">
+                @if ((detail['profile_image'] || detail['avatar_url']) && !isImageBroken(detail['profile_image'] ?? detail['avatar_url'])) {
+                  <img
+                    [src]="asUrl(detail['profile_image'] ?? detail['avatar_url'])"
+                    [alt]="displayText(detail['full_name'], 'User') + ' avatar'"
+                    (error)="markBrokenImage(detail['profile_image'] ?? detail['avatar_url'])"
+                    (click)="openLightbox(detail['profile_image'] ?? detail['avatar_url'], displayText(detail['full_name'], 'User avatar'))"
+                  />
+                } @else {
+                  <span>{{ initials(detail['full_name'] || detail['email'] || 'U') }}</span>
+                }
+              </div>
+              <div class="bbg-detail-hero-copy">
+                <h3>{{ displayText(detail['full_name'], 'BBG Account Holder') }}</h3>
+                <p>{{ displayText(detail['email'], 'No email address on file') }}</p>
+                <div class="bbg-detail-pill-row">
+                  <app-status-badge [status]="asString(detail['account_status'] ?? 'ACTIVE')" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <section class="bbg-detail-section">
+            <div class="bbg-detail-section-header">
+              <h3>Contact &amp; Verification</h3>
+            </div>
+            <div class="bbg-detail-grid">
+              <div class="bbg-detail-item">
+                <span class="item-label">Email Address</span>
+                <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['email'])">
+                  {{ displayText(detail['email']) }}
+                </span>
+              </div>
+              <div class="bbg-detail-item">
+                <span class="item-label">Email Verification</span>
+                <span class="item-value">
+                  {{ hasDisplayValue(detail['email_verified_on']) ? 'Verified (' + formatDateDisplay(detail['email_verified_on']) + ')' : 'Not verified' }}
+                </span>
+              </div>
+              <div class="bbg-detail-item">
+                <span class="item-label">Mobile Number</span>
+                <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['mobile'])">
+                  {{ displayText(detail['mobile']) }}
+                </span>
+              </div>
+              <div class="bbg-detail-item">
+                <span class="item-label">Mobile Verification</span>
+                <span class="item-value">
+                  {{ hasDisplayValue(detail['mobile_verified_on']) ? 'Verified (' + formatDateDisplay(detail['mobile_verified_on']) + ')' : 'Not verified' }}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <section class="bbg-detail-section">
+            <div class="bbg-detail-section-header">
+              <h3>Account Activity</h3>
+            </div>
+            <div class="bbg-detail-grid">
+              <div class="bbg-detail-item">
+                <span class="item-label">Registered On</span>
+                <span class="item-value">{{ formatDateDisplay(detail['created_on']) }}</span>
+              </div>
+              <div class="bbg-detail-item">
+                <span class="item-label">Last Sign-In</span>
+                <span class="item-value">{{ formatDateDisplay(detail['last_login_on'], 'Never signed in') }}</span>
+              </div>
+            </div>
+          </section>
+        } @else if (section() === 'orders') {
+          @if (detailEntityOf(detail); as order) {
+            <div class="bbg-detail-hero">
+              <div class="bbg-detail-hero-body">
+                <div class="bbg-detail-hero-copy">
+                  <h3>{{ displayText(order['order_number'], 'Order Summary') }}</h3>
+                  <p>
+                    {{ displayText(order['business_name'] ?? order['customer_name'], 'BBG Direct Order') }}
+                    · Placed {{ formatDateDisplay(order['ordered_on']) }}
+                  </p>
+                  <div class="bbg-detail-pill-row">
+                    <app-status-badge [status]="asString(order['order_status'] ?? 'PENDING')" />
+                    @if (hasDisplayValue(order['payment_status'])) {
+                      <span class="bbg-code-pill">Payment: {{ humanize(asString(order['payment_status'])) }}</span>
+                    }
+                    @if (hasDisplayValue(order['fulfilment_status'])) {
+                      <span class="bbg-code-pill">Fulfilment: {{ humanize(asString(order['fulfilment_status'])) }}</span>
+                    }
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <section class="bbg-detail-section">
+              <div class="bbg-detail-section-header">
+                <h3>Customer &amp; Order Information</h3>
+              </div>
+              <div class="bbg-detail-grid">
+                <div class="bbg-detail-item">
+                  <span class="item-label">Order Reference</span>
+                  <span class="item-value">{{ displayText(order['order_number']) }}</span>
+                </div>
+                <div class="bbg-detail-item">
+                  <span class="item-label">Order Channel</span>
+                  <span class="item-value">{{ humanize(displayText(order['order_channel'], 'Storefront')) }}</span>
+                </div>
+                @if (hasDisplayValue(order['customer_name']) || activeTenantId() !== null) {
+                  <div class="bbg-detail-item">
+                    <span class="item-label">Customer Name</span>
+                    <span class="item-value" [class.is-empty]="!hasDisplayValue(order['customer_name'])">
+                      {{ displayText(order['customer_name']) }}
+                    </span>
+                  </div>
+                  <div class="bbg-detail-item">
+                    <span class="item-label">Customer Contact</span>
+                    <span class="item-value" [class.is-empty]="!hasDisplayValue(order['customer_mobile']) && !hasDisplayValue(order['customer_email'])">
+                      {{ displayText(order['customer_mobile'] ?? order['customer_email']) }}
+                    </span>
+                  </div>
+                }
+                @if (hasDisplayValue(order['business_name'])) {
+                  <div class="bbg-detail-item">
+                    <span class="item-label">Business</span>
+                    <span class="item-value">{{ order['business_name'] }}</span>
+                  </div>
+                }
+                @if (hasDisplayValue(order['notes'])) {
+                  <div class="bbg-detail-item span-full">
+                    <span class="item-label">Order Notes</span>
+                    <span class="item-value is-prose">{{ order['notes'] }}</span>
+                  </div>
+                }
+              </div>
+            </section>
+
+            @if (asArray(detail['items']).length) {
+              <section class="bbg-detail-section">
+                <div class="bbg-detail-section-header">
+                  <h3>Order Line Items</h3>
+                  <span>{{ asArray(detail['items']).length }} item(s)</span>
+                </div>
+                <div class="bbg-detail-table-wrap">
+                  <table class="bbg-detail-table">
+                    <thead>
+                      <tr>
+                        <th>Product</th>
+                        <th>Qty</th>
+                        <th>Unit Price</th>
+                        <th>Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (line of asArray(detail['items']); track $index) {
+                        <tr>
+                          <td>
+                            <strong>{{ displayText(line['product_name_snapshot'], 'Catalogue item') }}</strong>
+                            @if (hasDisplayValue(line['product_code_snapshot'])) {
+                              <div><small class="bbg-code-pill">{{ line['product_code_snapshot'] }}</small></div>
+                            }
+                          </td>
+                          <td>{{ displayText(line['quantity'], '1') }}</td>
+                          <td>{{ formatCurrency(line['unit_price'], order['default_currency']) }}</td>
+                          <td><strong>{{ formatCurrency(line['line_total'], order['default_currency']) }}</strong></td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            }
+
+            <section class="bbg-detail-section">
+              <div class="bbg-detail-section-header">
+                <h3>Financial Breakdown</h3>
+              </div>
+              <div class="bbg-detail-grid">
+                <div class="bbg-detail-item">
+                  <span class="item-label">Subtotal</span>
+                  <span class="item-value">{{ formatCurrency(order['subtotal'], order['default_currency']) }}</span>
+                </div>
+                <div class="bbg-detail-item">
+                  <span class="item-label">Tax Amount</span>
+                  <span class="item-value">{{ formatCurrency(order['tax_amount'], order['default_currency']) }}</span>
+                </div>
+                @if (hasDisplayValue(order['discount_amount'])) {
+                  <div class="bbg-detail-item">
+                    <span class="item-label">Discount</span>
+                    <span class="item-value">{{ formatCurrency(order['discount_amount'], order['default_currency']) }}</span>
+                  </div>
+                }
+                @if (hasDisplayValue(order['delivery_fee'])) {
+                  <div class="bbg-detail-item">
+                    <span class="item-label">Delivery Fee</span>
+                    <span class="item-value">{{ formatCurrency(order['delivery_fee'], order['default_currency']) }}</span>
+                  </div>
+                }
+                <div class="bbg-detail-item">
+                  <span class="item-label">Grand Total</span>
+                  <span class="item-value is-price">{{ formatCurrency(order['grand_total'], order['default_currency']) }}</span>
+                </div>
+                @if (hasDisplayValue(order['amount_paid'])) {
+                  <div class="bbg-detail-item">
+                    <span class="item-label">Amount Paid</span>
+                    <span class="item-value">{{ formatCurrency(order['amount_paid'], order['default_currency']) }}</span>
+                  </div>
+                }
+              </div>
+            </section>
+
+            @if (asArray(detail['fulfilments']).length) {
+              <section class="bbg-detail-section">
+                <div class="bbg-detail-section-header">
+                  <h3>Delivery &amp; Fulfilment</h3>
+                </div>
+                @for (ful of asArray(detail['fulfilments']); track $index) {
+                  <div class="bbg-detail-address-block">
+                    <strong>{{ humanize(displayText(ful['fulfilment_type'], 'Standard Delivery')) }} · {{ humanize(displayText(ful['fulfilment_status'], 'Pending')) }}</strong>
+                    @if (hasDisplayValue(ful['recipient_name']) || hasDisplayValue(ful['recipient_mobile'])) {
+                      <span>Recipient: {{ displayText(ful['recipient_name']) }} ({{ displayText(ful['recipient_mobile']) }})</span>
+                    }
+                    @if (hasDisplayValue(ful['delivery_address_snapshot'])) {
+                      <span>{{ ful['delivery_address_snapshot'] }}</span>
+                    }
+                    @if (hasDisplayValue(ful['delivery_partner']) || hasDisplayValue(ful['tracking_reference'])) {
+                      <span>Courier: {{ displayText(ful['delivery_partner']) }} · Tracking: {{ displayText(ful['tracking_reference']) }}</span>
+                    }
+                  </div>
+                }
+              </section>
+            }
+
+            @if (asArray(detail['history']).length) {
+              <section class="bbg-detail-section">
+                <div class="bbg-detail-section-header">
+                  <h3>Status History</h3>
+                </div>
+                <div class="bbg-detail-timeline">
+                  @for (hist of asArray(detail['history']); track $index) {
+                    <div class="bbg-timeline-entry">
+                      <div class="entry-head">
+                        <strong>{{ humanize(asString(hist['new_status'] ?? 'UPDATED')) }}</strong>
+                        <span>{{ formatDateDisplay(hist['changed_on']) }}</span>
+                      </div>
+                      @if (hasDisplayValue(hist['change_note'])) {
+                        <p>{{ hist['change_note'] }}</p>
+                      }
+                    </div>
+                  }
+                </div>
+              </section>
+            }
+          }
+        } @else if (section() === 'enquiries') {
+          @if (detailEntityOf(detail); as enquiry) {
+            <div class="bbg-detail-hero">
+              <div class="bbg-detail-hero-body">
+                <div class="bbg-detail-hero-copy">
+                  <h3>{{ displayText(enquiry['subject'], 'Customer Enquiry') }}</h3>
+                  <div class="bbg-detail-pill-row">
+                    <app-status-badge [status]="asString(enquiry['enquiry_status'] ?? 'PENDING')" />
+                    @if (hasDisplayValue(enquiry['enquiry_number'])) {
+                      <span class="bbg-code-pill">{{ enquiry['enquiry_number'] }}</span>
+                    }
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <section class="bbg-detail-section">
+              <div class="bbg-detail-section-header">
+                <h3>Contact &amp; Enquiry Context</h3>
+              </div>
+              <div class="bbg-detail-grid">
+                @if (hasDisplayValue(enquiry['business_name'])) {
+                  <div class="bbg-detail-item">
+                    <span class="item-label">Business</span>
+                    <span class="item-value">{{ enquiry['business_name'] }}</span>
+                  </div>
+                }
+                @if (hasDisplayValue(enquiry['customer_name']) || activeTenantId() !== null) {
+                  <div class="bbg-detail-item">
+                    <span class="item-label">Customer Name</span>
+                    <span class="item-value" [class.is-empty]="!hasDisplayValue(enquiry['customer_name'])">
+                      {{ displayText(enquiry['customer_name']) }}
+                    </span>
+                  </div>
+                  <div class="bbg-detail-item">
+                    <span class="item-label">Customer Email</span>
+                    <span class="item-value" [class.is-empty]="!hasDisplayValue(enquiry['customer_email'])">
+                      {{ displayText(enquiry['customer_email']) }}
+                    </span>
+                  </div>
+                  <div class="bbg-detail-item">
+                    <span class="item-label">Customer Mobile</span>
+                    <span class="item-value" [class.is-empty]="!hasDisplayValue(enquiry['customer_mobile'])">
+                      {{ displayText(enquiry['customer_mobile']) }}
+                    </span>
+                  </div>
+                }
+                <div class="bbg-detail-item">
+                  <span class="item-label">Opened On</span>
+                  <span class="item-value">{{ formatDateDisplay(enquiry['created_on']) }}</span>
+                </div>
+                @if (hasDisplayValue(enquiry['responded_on'])) {
+                  <div class="bbg-detail-item">
+                    <span class="item-label">Last Responded</span>
+                    <span class="item-value">{{ formatDateDisplay(enquiry['responded_on']) }}</span>
+                  </div>
+                }
+                @if (hasDisplayValue(enquiry['message'])) {
+                  <div class="bbg-detail-item span-full">
+                    <span class="item-label">Initial Message</span>
+                    <div class="bbg-detail-contact-block">{{ enquiry['message'] }}</div>
+                  </div>
+                }
+              </div>
+            </section>
+
+            @if (asArray(detail['messages']).length) {
+              <section class="bbg-detail-section">
+                <div class="bbg-detail-section-header">
+                  <h3>Conversation History</h3>
+                  <span>{{ asArray(detail['messages']).length }} message(s)</span>
+                </div>
+                <div class="bbg-detail-timeline">
+                  @for (msg of asArray(detail['messages']); track $index) {
+                    <div class="bbg-timeline-entry">
+                      <div class="entry-head">
+                        <strong>
+                          {{ asString(msg['sender_type']).toUpperCase() === 'CUSTOMER' ? 'Customer' : 'Business Response' }}
+                        </strong>
+                        <span>{{ formatDateDisplay(msg['sent_on']) }}</span>
+                      </div>
+                      <p>{{ displayText(msg['message'], 'No message content') }}</p>
+                    </div>
+                  }
+                </div>
+              </section>
+            }
+          }
+        } @else if (section() === 'payments') {
+          @if (detailEntityOf(detail); as payment) {
+            <div class="bbg-detail-hero">
+              <div class="bbg-detail-hero-body">
+                <div class="bbg-detail-hero-copy">
+                  <h3>{{ formatCurrency(payment['amount'], payment['currency']) }}</h3>
+                  <p>{{ displayText(payment['payment_number'], 'Payment Record') }}</p>
+                  <div class="bbg-detail-pill-row">
+                    <app-status-badge [status]="asString(payment['payment_status'] ?? 'PENDING')" />
+                    @if (hasDisplayValue(payment['order_number'])) {
+                      <span class="bbg-code-pill">Order: {{ payment['order_number'] }}</span>
+                    }
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <section class="bbg-detail-section">
+              <div class="bbg-detail-section-header">
+                <h3>Payment Summary</h3>
+              </div>
+              <div class="bbg-detail-grid">
+                <div class="bbg-detail-item">
+                  <span class="item-label">Payment Method</span>
+                  <span class="item-value">{{ humanize(displayText(payment['payment_method'])) }}</span>
+                </div>
+                <div class="bbg-detail-item">
+                  <span class="item-label">Transaction / UTR Reference</span>
+                  <span class="item-value" [class.is-empty]="!hasDisplayValue(payment['reference_number'])">
+                    {{ displayText(payment['reference_number']) }}
+                  </span>
+                </div>
+                @if (hasDisplayValue(payment['customer_name'])) {
+                  <div class="bbg-detail-item">
+                    <span class="item-label">Customer</span>
+                    <span class="item-value">{{ payment['customer_name'] }}</span>
+                  </div>
+                }
+                @if (hasDisplayValue(payment['business_name'])) {
+                  <div class="bbg-detail-item">
+                    <span class="item-label">Business</span>
+                    <span class="item-value">{{ payment['business_name'] }}</span>
+                  </div>
+                }
+                <div class="bbg-detail-item">
+                  <span class="item-label">Paid On</span>
+                  <span class="item-value">{{ formatDateDisplay(payment['paid_on'], 'Pending settlement') }}</span>
+                </div>
+                @if (hasDisplayValue(payment['notes'])) {
+                  <div class="bbg-detail-item span-full">
+                    <span class="item-label">Payment Notes</span>
+                    <span class="item-value is-prose">{{ payment['notes'] }}</span>
+                  </div>
+                }
+              </div>
+            </section>
+
+            @if (asArray(detail['transactions']).length) {
+              <section class="bbg-detail-section">
+                <div class="bbg-detail-section-header">
+                  <h3>Gateway Transactions</h3>
+                </div>
+                <div class="bbg-detail-table-wrap">
+                  <table class="bbg-detail-table">
+                    <thead>
+                      <tr>
+                        <th>Provider</th>
+                        <th>Reference</th>
+                        <th>Status</th>
+                        <th>Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (tx of asArray(detail['transactions']); track $index) {
+                        <tr>
+                          <td>{{ displayText(tx['provider_code'], 'Direct') }}</td>
+                          <td>{{ displayText(tx['response_reference'] ?? tx['request_reference']) }}</td>
+                          <td>{{ humanize(displayText(tx['transaction_status'])) }}</td>
+                          <td>{{ formatCurrency(tx['amount'], payment['currency']) }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            }
+
+            @if (asArray(detail['refunds']).length) {
+              <section class="bbg-detail-section">
+                <div class="bbg-detail-section-header">
+                  <h3>Refunds</h3>
+                </div>
+                <div class="bbg-detail-timeline">
+                  @for (ref of asArray(detail['refunds']); track $index) {
+                    <div class="bbg-timeline-entry">
+                      <div class="entry-head">
+                        <strong>{{ displayText(ref['refund_number'], 'Refund') }} · {{ formatCurrency(ref['refund_amount'], payment['currency']) }}</strong>
+                        <span>{{ humanize(displayText(ref['refund_status'])) }} · {{ formatDateDisplay(ref['refunded_on']) }}</span>
+                      </div>
+                      @if (hasDisplayValue(ref['refund_reason'])) {
+                        <p>{{ ref['refund_reason'] }}</p>
+                      }
+                    </div>
+                  }
+                </div>
+              </section>
+            }
+          }
+        } @else if (section() === 'promotions') {
+          <section class="bbg-detail-section">
+            <div class="bbg-detail-section-header">
+              <h3>Promotional Post</h3>
+              <app-status-badge [status]="statusOf(detail) || 'DRAFT'" />
+            </div>
+            <div class="bbg-detail-grid">
+              <div class="bbg-detail-item span-full">
+                <span class="item-label">Post Title</span>
+                <span class="item-value">{{ displayText(detail['post_title'], 'Untitled promotion') }}</span>
+              </div>
+              <div class="bbg-detail-item">
+                <span class="item-label">Created On</span>
+                <span class="item-value">{{ formatDateDisplay(detail['created_on']) }}</span>
+              </div>
+              <div class="bbg-detail-item">
+                <span class="item-label">Valid Until</span>
+                <span class="item-value">{{ formatDateDisplay(detail['valid_until'], 'No expiry set') }}</span>
+              </div>
+              <div class="bbg-detail-item span-full">
+                <span class="item-label">Post Content</span>
+                <div class="bbg-detail-contact-block">{{ displayText(detail['post_content'], 'No content provided') }}</div>
+              </div>
+            </div>
+          </section>
+
+          @if (mediaOf(detail).length) {
+            <section class="bbg-detail-section">
+              <div class="bbg-detail-section-header">
+                <h3>Promotional Media</h3>
+                <span>{{ mediaOf(detail).length }} attachment(s)</span>
+              </div>
+              <div class="bbg-detail-stack">
+                @for (m of mediaOf(detail); track $index) {
+                  @if (asString(m['media_type']).toUpperCase() === 'IMAGE' && m['url'] && !isImageBroken(m['url'])) {
+                    <div class="bbg-media-stage">
+                      <img
+                        [src]="asUrl(m['url'])"
+                        alt="Promotional attachment"
+                        (error)="markBrokenImage(m['url'])"
+                        (click)="openLightbox(m['url'], displayText(detail['post_title'], 'Promotional image'))"
+                      />
+                    </div>
+                  } @else if (m['url']) {
+                    <div class="bbg-doc-attachment-card">
+                      <div class="doc-meta">
+                        <span class="doc-badge">{{ displayText(m['media_type'], 'FILE') }}</span>
+                        <strong>Attachment {{ $index + 1 }}</strong>
+                      </div>
+                      <a [href]="asUrl(m['url'])" target="_blank" rel="noopener noreferrer" class="bbg-btn-secondary">
+                        Open Attachment ↗
+                      </a>
+                    </div>
+                  }
+                }
               </div>
             </section>
           }
-
-          <footer class="drawer-actions-strip">
-            @if (statusOf(detail).toUpperCase() === 'PENDING') {
-              <button
-                type="button"
-                class="secondary-action"
-                [disabled]="busy()"
-                (click)="runAction('approve-business', detail); recordDetail.set(null)"
-              >
-                Approve Business
-              </button>
-              <button
-                type="button"
-                class="danger-button"
-                [disabled]="busy()"
-                (click)="runAction('reject-business', detail); recordDetail.set(null)"
-              >
-                Reject Application
-              </button>
-            }
-            @if (statusOf(detail).toUpperCase() === 'REJECTED') {
-              <button
-                type="button"
-                class="secondary-action"
-                [disabled]="busy()"
-                (click)="runAction('reopen-business', detail); recordDetail.set(null)"
-              >
-                Reopen Application
-              </button>
-            }
-          </footer>
-        } @else if (section() === 'members') {
-          <div class="member-detail-hero">
-            <div class="member-avatar">
-              {{ initials(detail['full_name'] || detail['name'] || 'U') }}
+        } @else if (section() === 'moderation') {
+          <section class="bbg-detail-section">
+            <div class="bbg-detail-section-header">
+              <h3>Reported Content Summary</h3>
+              <app-status-badge [status]="statusOf(detail) || 'OPEN'" />
             </div>
-            <div>
-              <h2>{{ detail['full_name'] || detail['name'] || 'Team Member' }}</h2>
-              <span class="role-pill">{{
-                humanize(asString(detail['role_code'] ?? 'STAFF'))
-              }}</span>
-              <span [class]="statusClass(statusOf(detail))">
-                {{ humanize(statusOf(detail)) }}
-              </span>
-            </div>
-          </div>
-
-          <section class="record-detail-section">
-            <h3>Contact & Account</h3>
-            <div class="review-detail-grid">
-              <div>
-                <span>Email Address</span>
-                <strong>{{ detail['email'] || '—' }}</strong>
+            <div class="bbg-detail-grid">
+              <div class="bbg-detail-item">
+                <span class="item-label">Content Type</span>
+                <span class="item-value">{{ humanize(displayText(detail['content_type'], 'Content')) }}</span>
               </div>
-              <div>
-                <span>Mobile Number</span>
-                <strong>{{ detail['mobile'] || '—' }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Reported On</span>
+                <span class="item-value">{{ formatDateDisplay(detail['created_on'] ?? detail['reported_on']) }}</span>
               </div>
-              <div>
-                <span>Membership Status</span>
-                <strong>{{ humanize(statusOf(detail)) }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Report Category</span>
+                <span class="item-value">{{ humanize(displayText(detail['reason_code'] ?? detail['report_reason'])) }}</span>
               </div>
-              <div>
-                <span>Joined Workspace On</span>
-                <strong>{{ formatValue(detail['created_on'] ?? detail['created_at']) }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Business</span>
+                <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['business_name'])">
+                  {{ displayText(detail['business_name']) }}
+                </span>
               </div>
+              @if (hasDisplayValue(detail['details'] ?? detail['description'])) {
+                <div class="bbg-detail-item span-full">
+                  <span class="item-label">Reporter Notes</span>
+                  <div class="bbg-detail-contact-block">{{ detail['details'] ?? detail['description'] }}</div>
+                </div>
+              }
             </div>
           </section>
-
-          @if (
-            asString(detail['role_code'] ?? '').toUpperCase() !== 'TENANT_OWNER' &&
-            can('tenant.update')
-          ) {
-            <footer class="drawer-actions-strip">
-              <button
-                type="button"
-                class="secondary-action"
-                (click)="openChangeRoleDrawer(detail); recordDetail.set(null)"
-              >
-                Change Role
-              </button>
-              <button
-                type="button"
-                class="danger-button"
-                (click)="runAction('remove-member', detail); recordDetail.set(null)"
-              >
-                Remove from Team
-              </button>
-            </footer>
-          }
         } @else if (section() === 'subscriptions') {
           <div class="bcn-record">
             <span>Bavdhan Contribution Number (BCN)</span>
             <div>
-              <strong>{{ detail['bcn'] || 'Not assigned yet' }}</strong>
+              <strong>{{ displayText(detail['bcn'], 'Not assigned yet') }}</strong>
               @if (hasBcn(detail)) {
                 <button type="button" (click)="copyBcn(detail['bcn'])">Copy</button>
               }
             </div>
           </div>
 
-          <section class="record-detail-section">
-            <h3>Plan &amp; Subscription Details</h3>
-            <div class="review-detail-grid">
-              <div>
-                <span>Plan Name</span>
-                <strong>{{ detail['plan_name'] || '—' }}</strong>
+          <section class="bbg-detail-section">
+            <div class="bbg-detail-section-header">
+              <h3>Subscription Details</h3>
+            </div>
+            <div class="bbg-detail-grid">
+              <div class="bbg-detail-item">
+                <span class="item-label">Subscription Plan</span>
+                <span class="item-value">{{ displayText(detail['plan_name']) }}</span>
               </div>
-              <div>
-                <span>Plan Code</span>
-                <strong>{{ detail['plan_code'] || '—' }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Plan Code</span>
+                <span class="item-value"><span class="bbg-code-pill">{{ displayText(detail['plan_code']) }}</span></span>
               </div>
-              <div>
-                <span>Billing Cycle</span>
-                <strong>{{ detail['billing_cycle'] || '—' }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Billing Period</span>
+                <span class="item-value">{{ humanize(displayText(detail['billing_cycle'])) }}</span>
               </div>
-              <div>
-                <span>Amount</span>
-                <strong>{{ detail['currency'] }} {{ detail['amount'] }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Plan Amount</span>
+                <span class="item-value is-price">{{ formatCurrency(detail['amount'], detail['currency']) }}</span>
               </div>
-              <div>
-                <span>Subscription Status</span>
-                <strong [class]="statusClass(statusOf(detail))">{{ humanize(statusOf(detail)) }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Requested On</span>
+                <span class="item-value">{{ formatDateDisplay(detail['created_on']) }}</span>
               </div>
-              <div>
-                <span>Created On</span>
-                <strong>{{ formatValue(detail['created_on']) }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Start Date</span>
+                <span class="item-value">{{ formatDateDisplay(detail['starts_on'], 'Upon admin approval') }}</span>
               </div>
-              @if (detail['starts_on']) {
-                <div>
-                  <span>Started On</span>
-                  <strong>{{ formatValue(detail['starts_on']) }}</strong>
-                </div>
-              }
-              @if (detail['ends_on']) {
-                <div>
-                  <span>Valid Until</span>
-                  <strong>{{ formatValue(detail['ends_on']) }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Expiry Date</span>
+                <span class="item-value">{{ formatDateDisplay(detail['ends_on'], 'Upon admin approval') }}</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="bbg-detail-section">
+            <div class="bbg-detail-section-header">
+              <h3>Official Payment Destination</h3>
+            </div>
+            <div class="bbg-detail-grid">
+              <div class="bbg-detail-item">
+                <span class="item-label">Payee Name</span>
+                <span class="item-value">{{ displayText(detail['payment_payee_name'], 'Bavdhan Business Group') }}</span>
+              </div>
+              <div class="bbg-detail-item">
+                <span class="item-label">Official UPI ID</span>
+                <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['payment_upi_id'])">
+                  {{ displayText(detail['payment_upi_id']) }}
+                </span>
+              </div>
+              @if (hasDisplayValue(detail['payment_instructions'])) {
+                <div class="bbg-detail-item span-full">
+                  <span class="item-label">Payment Instructions</span>
+                  <span class="item-value is-prose">{{ detail['payment_instructions'] }}</span>
                 </div>
               }
             </div>
           </section>
 
-          <section class="record-detail-section">
-            <h3>Payment Details</h3>
-            <div class="review-detail-grid">
-              <div>
-                <span>Payee Name</span>
-                <strong>{{ detail['payment_payee_name'] || 'Bavdhan Business Group' }}</strong>
-              </div>
-              <div>
-                <span>Official UPI ID</span>
-                <strong>{{ detail['payment_upi_id'] || '—' }}</strong>
-              </div>
-              @if (detail['payment_instructions']) {
-                <div class="detail-value-wide">
-                  <span>Payment Instructions</span>
-                  <strong>{{ detail['payment_instructions'] }}</strong>
-                </div>
-              }
+          <section class="bbg-detail-section">
+            <div class="bbg-detail-section-header">
+              <h3>Payment Proof &amp; Verification</h3>
             </div>
-          </section>
 
-          <!-- PAYMENT PROOF & VERIFICATION STATE -->
-          <section class="record-detail-section">
-            <h3>Payment Proof &amp; Verification</h3>
-
-            <!-- 1. LOCKED IF ACTIVE / APPROVED / EXPIRED -->
             @if (['ACTIVE', 'APPROVED', 'EXPIRED', 'GRACE_PERIOD'].includes(statusOf(detail).toUpperCase())) {
               <div class="proof-locked-banner">
                 <span class="banner-icon" aria-hidden="true">🔒</span>
                 <div>
                   <strong>Payment Proof Verified &amp; Approved</strong>
-                  <p>This subscription and its payment receipt have been verified by BBG administration. The payment record is permanently locked and cannot be modified.</p>
+                  <p>This subscription and its payment receipt have been verified by BBG administration.</p>
                 </div>
               </div>
             }
 
-            <!-- 2. REJECTED: User can change and resubmit! -->
             @if (statusOf(detail).toUpperCase() === 'REJECTED') {
               <div class="proof-rejected-banner">
                 <span class="banner-icon" aria-hidden="true">⚠️</span>
                 <div>
                   <strong>Payment Proof Rejected</strong>
-                  <p>{{ detail['rejection_reason'] || 'Your payment proof was rejected. You can upload a new receipt to resubmit for verification.' }}</p>
+                  <p>{{ displayText(detail['rejection_reason'], 'Your payment proof was rejected. You can upload a new receipt to resubmit for verification.') }}</p>
                 </div>
               </div>
             }
 
-            <!-- 3. PENDING REVIEW -->
             @if (statusOf(detail).toUpperCase() === 'PENDING') {
               <div class="proof-pending-banner">
                 <span class="banner-icon" aria-hidden="true">⏳</span>
@@ -521,30 +1079,37 @@
               </div>
             }
 
-            <!-- PROOFS LIST -->
             @if (asArray(detail['proofs']).length) {
               <div class="proofs-history-list">
                 <h4>Submitted Receipts</h4>
-                @for (p of asArray(detail['proofs']); track p.id) {
+                @for (p of asArray(detail['proofs']); track $index) {
                   <div class="proof-history-card">
                     <div class="proof-meta-row">
-                      <span class="proof-ref">Ref: <strong>{{ p.payment_reference || 'Not provided' }}</strong></span>
-                      <span class="proof-status-pill" [class.verified]="p.review_status === 'VERIFIED'" [class.rejected]="p.review_status === 'REJECTED'">
-                        {{ p.review_status }}
-                      </span>
+                      <span class="proof-ref">UTR / Ref: <strong>{{ displayText(p['payment_reference']) }}</strong></span>
+                      <app-status-badge [status]="asString(p['review_status'] ?? 'PENDING')" />
                     </div>
-                    @if (p.submitted_on) {
-                      <div class="proof-date-row">Submitted on {{ p.submitted_on }}</div>
+                    @if (hasDisplayValue(p['submitted_on'])) {
+                      <div class="proof-date-row">Submitted {{ formatDateDisplay(p['submitted_on']) }}</div>
                     }
-                    @if (p.proof_file_url) {
+                    @if (p['proof_file_url']) {
+                      @if (!isPdfUrl(p['proof_file_url']) && !isImageBroken(p['proof_file_url'])) {
+                        <div class="bbg-media-stage">
+                          <img
+                            [src]="asUrl(p['proof_file_url'])"
+                            alt="Submitted payment receipt"
+                            (error)="markBrokenImage(p['proof_file_url'])"
+                            (click)="openLightbox(p['proof_file_url'], 'Submitted payment receipt')"
+                          />
+                        </div>
+                      }
                       <div class="proof-file-row">
-                        <a [href]="p.proof_file_url" target="_blank" rel="noopener noreferrer" class="btn-view-receipt">
-                          📄 View Submitted Receipt ↗
+                        <a [href]="asUrl(p['proof_file_url'])" target="_blank" rel="noopener noreferrer" class="btn-view-receipt">
+                          {{ isPdfUrl(p['proof_file_url']) ? '📄 Open PDF Receipt ↗' : '🔍 Open Original Receipt ↗' }}
                         </a>
                       </div>
                     }
-                    @if (p.review_notes) {
-                      <div class="proof-notes-row"><strong>Note:</strong> {{ p.review_notes }}</div>
+                    @if (hasDisplayValue(p['review_notes'])) {
+                      <div class="proof-notes-row"><strong>Review note:</strong> {{ p['review_notes'] }}</div>
                     }
                   </div>
                 }
@@ -553,13 +1118,15 @@
           </section>
         } @else {
           @for (group of detailGroups(detail); track group.title) {
-            <section class="record-detail-section">
-              <h3>{{ group.title }}</h3>
-              <div class="review-detail-grid">
+            <section class="bbg-detail-section">
+              <div class="bbg-detail-section-header">
+                <h3>{{ group.title }}</h3>
+              </div>
+              <div class="bbg-detail-grid">
                 @for (entry of group.entries; track entry.key) {
-                  <div [class.detail-value-wide]="isLongDetail(entry.value)">
-                    <span>{{ humanize(entry.key) }}</span
-                    ><strong>{{ formatValue(entry.value) }}</strong>
+                  <div class="bbg-detail-item" [class.span-full]="isLongDetail(entry.value)">
+                    <span class="item-label">{{ humanize(entry.key) }}</span>
+                    <span class="item-value">{{ formatValue(entry.value) }}</span>
                   </div>
                 }
               </div>
@@ -570,186 +1137,274 @@
         }
       </div>
     }
+    <footer workspace-drawer-footer>
+      <button type="button" class="bbg-btn-secondary" (click)="recordDetail.set(null)">
+        Close
+      </button>
+      @if (recordDetail(); as detail) {
+        @for (act of visibleActionsFor(detailEntityOf(detail)); track act.key) {
+          <button
+            type="button"
+            [class]="act.danger ? 'bbg-btn-danger' : 'bbg-btn-primary'"
+            [disabled]="busy()"
+            (click)="runAction(act.key, detailEntityOf(detail)); recordDetail.set(null)"
+          >
+            {{ act.label }}
+          </button>
+        }
+      }
+    </footer>
   </app-workspace-drawer>
 
   <app-workspace-drawer
     [open]="subscriptionReview() !== null"
     title="Subscription review"
-    description="Business registration, selected plan, payment instructions, submitted receipts and review history."
+    description="Business registration, selected plan, payment instructions, submitted receipts, and decision history."
     eyebrow="PLATFORM ADMINISTRATION"
+    width="wide"
+    [status]="asString(subscriptionReviewDetail()?.['subscription_status'] ?? '')"
     (closed)="subscriptionReview.set(null)"
   >
     @if (subscriptionReviewDetail(); as detail) {
-      <section class="subscription-review-section">
-        <h3>Business details</h3>
-        <div class="review-detail-grid">
-          @for (
-            key of [
-              'tenant_code',
-              'tenant_type',
-              'tenant_status',
-              'business_name',
-              'business_slug',
-              'business_description',
-              'business_email',
-              'business_phone',
-              'whatsapp_number',
-              'logo_path',
-              'cover_image_path',
-              'address_line_1',
-              'address_line_2',
-              'city',
-              'state',
-              'postal_code',
-              'country_code',
-              'latitude',
-              'longitude',
-              'business_approval_status',
-              'business_publication_status',
-              'business_rejection_reason',
-            ];
-            track key
-          ) {
-            <div>
-              <span>{{ humanize(key) }}</span
-              ><strong>{{ detail[key] || '—' }}</strong>
+      <div class="bbg-detail-stack">
+        <div class="bbg-detail-hero">
+          @if (detail['cover_image_url'] && !isImageBroken(detail['cover_image_url'])) {
+            <div class="bbg-detail-cover">
+              <img
+                [src]="asUrl(detail['cover_image_url'])"
+                alt="Business cover"
+                (error)="markBrokenImage(detail['cover_image_url'])"
+                (click)="openLightbox(detail['cover_image_url'], displayText(detail['business_name'], 'Business cover'))"
+              />
             </div>
           }
-        </div>
-        <h3>Plan & payment instructions</h3>
-        <div class="review-detail-grid">
-          @for (
-            key of [
-              'plan_name',
-              'plan_code',
-              'billing_cycle',
-              'amount',
-              'currency',
-              'subscription_status',
-              'payment_payee_name',
-              'payment_upi_id',
-              'payment_qr_version',
-              'payment_instructions',
-            ];
-            track key
-          ) {
-            <div>
-              <span>{{ humanize(key) }}</span
-              ><strong>{{ detail[key] || '—' }}</strong>
+          <div class="bbg-detail-hero-body">
+            <div class="bbg-detail-avatar">
+              @if (detail['logo_url'] && !isImageBroken(detail['logo_url'])) {
+                <img
+                  [src]="asUrl(detail['logo_url'])"
+                  alt="Business logo"
+                  (error)="markBrokenImage(detail['logo_url'])"
+                  (click)="openLightbox(detail['logo_url'], displayText(detail['business_name'], 'Business logo'))"
+                />
+              } @else {
+                <span>{{ initials(detail['business_name']) }}</span>
+              }
             </div>
-          }
+            <div class="bbg-detail-hero-copy">
+              <h3>{{ displayText(detail['business_name'], 'Business Workspace') }}</h3>
+              <div class="bbg-detail-pill-row">
+                @if (hasDisplayValue(detail['tenant_code'])) {
+                  <span class="bbg-code-pill">{{ detail['tenant_code'] }}</span>
+                }
+                @if (hasDisplayValue(detail['business_slug'])) {
+                  <span class="bbg-code-pill">@{{ detail['business_slug'] }}</span>
+                }
+                <app-status-badge [status]="asString(detail['business_approval_status'] ?? 'PENDING')" />
+              </div>
+            </div>
+          </div>
         </div>
-        <div class="bcn-record">
-          <span>Bavdhan Contribution Number (BCN)</span>
-          <div>
-            <strong>{{ detail['bcn'] || 'Not assigned yet' }}</strong>
-            @if (hasBcn(detail)) {
-              <button type="button" (click)="copyBcn(detail['bcn'])">Copy</button>
+
+        <section class="bbg-detail-section">
+          <div class="bbg-detail-section-header">
+            <h3>Business &amp; Contact Information</h3>
+          </div>
+          <div class="bbg-detail-grid">
+            <div class="bbg-detail-item">
+              <span class="item-label">Business Email</span>
+              <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['business_email'])">
+                {{ displayText(detail['business_email']) }}
+              </span>
+            </div>
+            <div class="bbg-detail-item">
+              <span class="item-label">Business Phone</span>
+              <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['business_phone'])">
+                {{ displayText(detail['business_phone']) }}
+              </span>
+            </div>
+            <div class="bbg-detail-item">
+              <span class="item-label">WhatsApp Number</span>
+              <span class="item-value" [class.is-empty]="!hasDisplayValue(detail['whatsapp_number'])">
+                {{ displayText(detail['whatsapp_number']) }}
+              </span>
+            </div>
+            <div class="bbg-detail-item">
+              <span class="item-label">City &amp; State</span>
+              <span class="item-value">
+                {{ displayText(detail['city']) }}{{ hasDisplayValue(detail['state']) ? ', ' + detail['state'] : '' }}
+              </span>
+            </div>
+            <div class="bbg-detail-item span-full">
+              <span class="item-label">Registered Address</span>
+              <span class="item-value">
+                {{ displayText(detail['address_line_1']) }}{{ hasDisplayValue(detail['address_line_2']) ? ', ' + detail['address_line_2'] : '' }}
+                ({{ displayText(detail['postal_code'], 'No PIN') }}, {{ displayText(detail['country_code'], 'IN') }})
+              </span>
+            </div>
+            @if (hasDisplayValue(detail['business_description'])) {
+              <div class="bbg-detail-item span-full">
+                <span class="item-label">About the Business</span>
+                <span class="item-value is-prose">{{ detail['business_description'] }}</span>
+              </div>
             }
           </div>
-        </div>
-        @if (detail['payment_qr_file_url']) {
-          <img
-            class="payment-qr-preview"
-            [src]="asUrl(detail['payment_qr_file_url'])"
-            alt="Captured payment QR"
-          />
-        }
-      </section>
-    }
-    <section class="subscription-review-section">
-      <h3>Payment receipts</h3>
-      @for (proof of subscriptionReviewProofs(); track $index) {
-        <div class="review-history-row">
-          <div>
-            <strong>{{ proof['review_status'] }}</strong
-            ><span
-              >{{ proof['payment_reference'] || 'No payment reference' }} ·
-              {{ formatValue(proof['submitted_on']) }}</span
-            >
+        </section>
+
+        <section class="bbg-detail-section">
+          <div class="bbg-detail-section-header">
+            <h3>Plan &amp; Payment Instructions</h3>
           </div>
-          @if (proof['proof_file_url']) {
-            <div style="display: flex; gap: 8px; align-items: center;">
-              <button
-                type="button"
-                class="refresh"
-                style="padding: 4px 10px; font-size: 0.72rem;"
-                (click)="openProofPreview(proof)"
-              >
-                View Receipt
-              </button>
-              <a
-                [href]="asUrl(proof['proof_file_url'])"
-                download
-                target="_blank"
-                rel="noopener"
-              >
-                Download
-              </a>
+          <div class="bbg-detail-grid">
+            <div class="bbg-detail-item">
+              <span class="item-label">Selected Plan</span>
+              <span class="item-value">{{ displayText(detail['plan_name']) }}</span>
+            </div>
+            <div class="bbg-detail-item">
+              <span class="item-label">Plan Code</span>
+              <span class="item-value"><span class="bbg-code-pill">{{ displayText(detail['plan_code']) }}</span></span>
+            </div>
+            <div class="bbg-detail-item">
+              <span class="item-label">Billing Cycle</span>
+              <span class="item-value">{{ humanize(displayText(detail['billing_cycle'])) }}</span>
+            </div>
+            <div class="bbg-detail-item">
+              <span class="item-label">Plan Amount</span>
+              <span class="item-value is-price">{{ formatCurrency(detail['amount'], detail['currency']) }}</span>
+            </div>
+            <div class="bbg-detail-item">
+              <span class="item-label">Payee Name</span>
+              <span class="item-value">{{ displayText(detail['payment_payee_name']) }}</span>
+            </div>
+            <div class="bbg-detail-item">
+              <span class="item-label">Official UPI ID</span>
+              <span class="item-value">{{ displayText(detail['payment_upi_id']) }}</span>
+            </div>
+          </div>
+
+          <div class="bcn-record">
+            <span>Bavdhan Contribution Number (BCN)</span>
+            <div>
+              <strong>{{ displayText(detail['bcn'], 'Not assigned yet') }}</strong>
+              @if (hasBcn(detail)) {
+                <button type="button" (click)="copyBcn(detail['bcn'])">Copy</button>
+              }
+            </div>
+          </div>
+
+          @if (detail['payment_qr_file_url'] && !isImageBroken(detail['payment_qr_file_url'])) {
+            <div class="bbg-media-stage">
+              <img
+                [src]="asUrl(detail['payment_qr_file_url'])"
+                alt="Captured payment QR"
+                (error)="markBrokenImage(detail['payment_qr_file_url'])"
+                (click)="openLightbox(detail['payment_qr_file_url'], 'Captured BBG UPI QR')"
+              />
             </div>
           }
-        </div>
-      } @empty {
-        <p>No receipt submissions were found.</p>
-      }
-    </section>
-    <section class="subscription-review-section">
-      <h3>Decision history</h3>
-      @for (entry of subscriptionReviewHistory(); track $index) {
-        <div class="review-history-row">
-          <div>
-            <strong>{{ entry['decision'] }}</strong
-            ><span>{{ entry['review_reason'] || 'No rejection reason recorded' }}</span
-            ><small
-              >{{ entry['reviewer_name'] || 'System' }} ·
-              {{ formatValue(entry['reviewed_on']) }}</small
-            >
+        </section>
+
+        <section class="bbg-detail-section">
+          <div class="bbg-detail-section-header">
+            <h3>Submitted Payment Receipts</h3>
           </div>
-        </div>
-      } @empty {
-        <p>No review decisions have been recorded yet.</p>
-      }
-    </section>
+          @for (proof of subscriptionReviewProofs(); track $index) {
+            <div class="review-history-row">
+              <div>
+                <app-status-badge [status]="asString(proof['review_status'] ?? 'PENDING')" />
+                <span>
+                  UTR / Ref: {{ displayText(proof['payment_reference']) }} · {{ formatDateDisplay(proof['submitted_on']) }}
+                </span>
+              </div>
+              @if (proof['proof_file_url']) {
+                <div class="bbg-detail-pill-row">
+                  <button type="button" class="bbg-btn-secondary" (click)="openProofPreview(proof)">
+                    Inspect Proof
+                  </button>
+                  <a
+                    [href]="asUrl(proof['proof_file_url'])"
+                    download
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="bbg-btn-secondary"
+                  >
+                    Download
+                  </a>
+                </div>
+              }
+            </div>
+          } @empty {
+            <p class="record-detail-empty">No receipt submissions were found.</p>
+          }
+        </section>
+
+        <section class="bbg-detail-section">
+          <div class="bbg-detail-section-header">
+            <h3>Decision History</h3>
+          </div>
+          @for (entry of subscriptionReviewHistory(); track $index) {
+            <div class="bbg-timeline-entry">
+              <div class="entry-head">
+                <strong>{{ humanize(displayText(entry['decision'], 'Reviewed')) }} · {{ displayText(entry['reviewer_name'], 'Platform Administrator') }}</strong>
+                <span>{{ formatDateDisplay(entry['reviewed_on']) }}</span>
+              </div>
+              <p>{{ displayText(entry['review_reason'], 'No additional review comment recorded.') }}</p>
+            </div>
+          } @empty {
+            <p class="record-detail-empty">No review decisions have been recorded yet.</p>
+          }
+        </section>
+      </div>
+    }
+    <footer workspace-drawer-footer>
+      <button type="button" class="bbg-btn-secondary" (click)="subscriptionReview.set(null)">
+        Close
+      </button>
+    </footer>
   </app-workspace-drawer>
 
   <app-workspace-drawer
     [open]="showDecisionDrawer()"
     [title]="decisionTitle()"
-    description="Review the record and confirm the requested decision."
+    description="Review the record details and confirm your administrative decision."
+    eyebrow="CONFIRM DECISION"
     (closed)="showDecisionDrawer.set(false)"
   >
-    <form class="workspace-edit-form" (submit)="$event.preventDefault(); saveDecision()">
+    <form class="bbg-drawer-form" (submit)="$event.preventDefault(); saveDecision()">
       @if (decisionKind() === 'reject-business' || decisionKind() === 'reject-subscription') {
-        <label class="workspace-message-label"
-          >Reason<textarea
+        <label class="bbg-field">
+          <span class="bbg-field-label">Rejection reason <span class="bbg-required">*</span></span>
+          <textarea
             rows="5"
             maxlength="2000"
             [value]="decisionReason()"
             (input)="decisionReason.set(inputValue($event))"
             required
-            placeholder="Provide a clear reason for this decision."
+            placeholder="Provide a clear, actionable reason so the applicant knows what to correct."
           ></textarea>
         </label>
       }
       @if (decisionKind() === 'approve-subscription') {
-        <div class="review-detail-grid" style="margin-bottom: 16px;">
-          <div>
-            <span>Selected plan</span>
-            <strong>{{ decisionItem()?.['plan_name'] || decisionItem()?.['plan_code'] || 'Standard' }}</strong>
-          </div>
-          <div>
-            <span>Billing cycle</span>
-            <strong>{{ decisionItem()?.['billing_cycle'] || 'QUARTERLY' }}</strong>
-          </div>
-          @if (decisionItem()?.['amount']) {
-            <div>
-              <span>Amount</span>
-              <strong>{{ decisionItem()?.['currency'] }} {{ decisionItem()?.['amount'] }}</strong>
+        <div class="bbg-detail-section">
+          <div class="bbg-detail-grid">
+            <div class="bbg-detail-item">
+              <span class="item-label">Selected Plan</span>
+              <span class="item-value">{{ displayText(decisionItem()?.['plan_name'] ?? decisionItem()?.['plan_code'], 'Standard') }}</span>
             </div>
-          }
+            <div class="bbg-detail-item">
+              <span class="item-label">Billing Cycle</span>
+              <span class="item-value">{{ humanize(displayText(decisionItem()?.['billing_cycle'], 'Quarterly')) }}</span>
+            </div>
+            @if (decisionItem()?.['amount']) {
+              <div class="bbg-detail-item">
+                <span class="item-label">Amount</span>
+                <span class="item-value is-price">{{ formatCurrency(decisionItem()?.['amount'], decisionItem()?.['currency']) }}</span>
+              </div>
+            }
+          </div>
         </div>
-        <label class="workspace-message-label"
-          >Subscription starts on (Server Authoritative)
+        <label class="bbg-field">
+          <span class="bbg-field-label">Subscription start date <span class="bbg-optional">(Server authoritative)</span></span>
           <input
             type="text"
             [value]="decisionStartsOn() ? (decisionStartsOn().replace('T', ' ') + ' (Approval instant)') : 'Assigned upon approval'"
@@ -757,61 +1412,66 @@
             disabled
           />
         </label>
-        <label class="workspace-message-label"
-          >Subscription ends on (Calculated from cycle)
+        <label class="bbg-field">
+          <span class="bbg-field-label">Subscription expiry date <span class="bbg-required">*</span></span>
           <input
             type="datetime-local"
             [value]="decisionEndsOn()"
             (input)="decisionEndsOn.set(inputValue($event))"
             required
           />
+          <small class="bbg-field-hint">Automatically calculated from the plan billing cycle.</small>
         </label>
-        <label class="workspace-message-label"
-          >Override reason (optional)
+        <label class="bbg-field">
+          <span class="bbg-field-label">Approval / verification comment <span class="bbg-required">*</span></span>
           <textarea
-            rows="2"
+            rows="3"
             maxlength="500"
             [value]="decisionReason()"
             (input)="decisionReason.set(inputValue($event))"
-            placeholder="Required only if overriding the calculated billing-cycle duration."
+            required
+            placeholder="Record verification confirmation or duration override justification."
           ></textarea>
         </label>
       }
       @if (decisionKind() === 'moderate') {
-        <label class="workspace-message-label"
-          >Moderation action<select
+        <label class="bbg-field">
+          <span class="bbg-field-label">Moderation action <span class="bbg-required">*</span></span>
+          <select
             [value]="moderationAction()"
             (change)="moderationAction.set(inputValue($event))"
           >
             <option value="DISMISS_REPORT">Dismiss report</option>
-            <option value="UNPUBLISH_POST">Unpublish post</option>
-            <option value="UNPUBLISH_PRODUCT">Unpublish product</option>
-          </select></label
-        >
-        <label class="workspace-message-label"
-          >Reason<textarea
+            <option value="UNPUBLISH_POST">Unpublish promotional post</option>
+            <option value="UNPUBLISH_PRODUCT">Unpublish catalogue product</option>
+          </select>
+        </label>
+        <label class="bbg-field">
+          <span class="bbg-field-label">Decision reason <span class="bbg-required">*</span></span>
+          <textarea
             rows="5"
             maxlength="2000"
             [value]="decisionReason()"
             (input)="decisionReason.set(inputValue($event))"
             required
-            placeholder="Explain the moderation decision."
+            placeholder="Explain the moderation decision for the audit log."
           ></textarea>
         </label>
       }
       @if (error()) {
-        <p class="workspace-edit-error" role="alert">{{ error() }}</p>
+        <p class="bbg-drawer-alert error" role="alert">{{ error() }}</p>
       }
-      <footer>
+      <footer class="bbg-drawer-footer">
         <button
           type="button"
-          class="refresh"
+          class="bbg-btn-secondary"
           (click)="showDecisionDrawer.set(false)"
           [disabled]="busy()"
         >
-          Cancel</button
-        ><button type="submit" class="secondary-action" [disabled]="busy()">
-          {{ busy() ? 'Saving…' : 'Confirm decision' }}
+          Cancel
+        </button>
+        <button type="submit" class="bbg-btn-primary" [disabled]="busy()">
+          {{ busy() ? 'Saving…' : 'Confirm Decision' }}
         </button>
       </footer>
     </form>
@@ -822,135 +1482,176 @@
     title="Payment receipt verification"
     description="Inspect uploaded payment proof, transaction reference, and applicant details."
     eyebrow="PLATFORM ADMINISTRATION"
+    width="wide"
+    [status]="asString(selectedProofForPreview()?.['review_status'] ?? 'PENDING')"
     (closed)="showReceiptPreviewDrawer.set(false)"
   >
     @if (selectedProofForPreview(); as proof) {
-      <div class="record-detail-content">
-        <section class="record-detail-section">
-          <h3>Payment summary</h3>
-          <div class="review-detail-grid">
-            <div>
-              <span>Review status</span>
-              <strong>{{ proof['review_status'] || 'PENDING' }}</strong>
+      <div class="bbg-detail-stack">
+        <section class="bbg-detail-section">
+          <div class="bbg-detail-section-header">
+            <h3>Payment Summary</h3>
+          </div>
+          <div class="bbg-detail-grid">
+            <div class="bbg-detail-item">
+              <span class="item-label">Verification Status</span>
+              <span class="item-value"><app-status-badge [status]="asString(proof['review_status'] ?? 'PENDING')" /></span>
             </div>
-            <div>
-              <span>Payment reference</span>
-              <strong>{{ proof['payment_reference'] || 'No reference provided' }}</strong>
+            <div class="bbg-detail-item">
+              <span class="item-label">UTR / Payment Reference</span>
+              <span class="item-value" [class.is-empty]="!hasDisplayValue(proof['payment_reference'])">
+                {{ displayText(proof['payment_reference']) }}
+              </span>
             </div>
-            <div>
-              <span>Submission timestamp</span>
-              <strong>{{ formatValue(proof['submitted_on']) }}</strong>
+            <div class="bbg-detail-item">
+              <span class="item-label">Submitted On</span>
+              <span class="item-value">{{ formatDateDisplay(proof['submitted_on']) }}</span>
             </div>
-            <div>
-              <span>Reviewed by</span>
-              <strong>{{ proof['reviewer_name'] || (proof['reviewed_by'] ? ('User #' + proof['reviewed_by']) : 'Pending review') }}</strong>
+            <div class="bbg-detail-item">
+              <span class="item-label">Reviewed By</span>
+              <span class="item-value">
+                {{ displayText(proof['reviewer_name'], proof['reviewed_by'] ? 'Platform Administrator' : 'Pending review') }}
+              </span>
             </div>
-            @if (proof['reviewed_on']) {
-              <div>
-                <span>Reviewed on</span>
-                <strong>{{ formatValue(proof['reviewed_on']) }}</strong>
+            @if (hasDisplayValue(proof['reviewed_on'])) {
+              <div class="bbg-detail-item">
+                <span class="item-label">Reviewed On</span>
+                <span class="item-value">{{ formatDateDisplay(proof['reviewed_on']) }}</span>
               </div>
             }
-            @if (proof['review_notes']) {
-              <div>
-                <span>Review notes</span>
-                <strong>{{ proof['review_notes'] }}</strong>
+            @if (hasDisplayValue(proof['review_notes'])) {
+              <div class="bbg-detail-item span-full">
+                <span class="item-label">Review Notes</span>
+                <span class="item-value is-prose">{{ proof['review_notes'] }}</span>
               </div>
             }
           </div>
         </section>
 
         @if (subscriptionReviewDetail(); as detail) {
-          <section class="record-detail-section">
-            <h3>Subscription &amp; Business context</h3>
-            <div class="review-detail-grid">
-              <div>
-                <span>Business name</span>
-                <strong>{{ detail['business_name'] || '—' }}</strong>
+          <section class="bbg-detail-section">
+            <div class="bbg-detail-section-header">
+              <h3>Subscription &amp; Business Context</h3>
+            </div>
+            <div class="bbg-detail-grid">
+              <div class="bbg-detail-item">
+                <span class="item-label">Business Name</span>
+                <span class="item-value">{{ displayText(detail['business_name']) }}</span>
               </div>
-              <div>
-                <span>Tenant code</span>
-                <strong>{{ detail['tenant_code'] || '—' }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Workspace Code</span>
+                <span class="item-value"><span class="bbg-code-pill">{{ displayText(detail['tenant_code']) }}</span></span>
               </div>
-              <div>
-                <span>Plan name</span>
-                <strong>{{ detail['plan_name'] || '—' }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Subscription Plan</span>
+                <span class="item-value">{{ displayText(detail['plan_name']) }}</span>
               </div>
-              <div>
-                <span>Billing cycle</span>
-                <strong>{{ detail['billing_cycle'] || '—' }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Billing Cycle</span>
+                <span class="item-value">{{ humanize(displayText(detail['billing_cycle'])) }}</span>
               </div>
-              <div>
-                <span>Amount &amp; Currency</span>
-                <strong>{{ detail['currency'] }} {{ detail['amount'] }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Plan Amount</span>
+                <span class="item-value is-price">{{ formatCurrency(detail['amount'], detail['currency']) }}</span>
               </div>
-              <div>
-                <span>Subscription status</span>
-                <strong>{{ detail['subscription_status'] || '—' }}</strong>
+              <div class="bbg-detail-item">
+                <span class="item-label">Subscription Status</span>
+                <span class="item-value">{{ humanize(displayText(detail['subscription_status'])) }}</span>
               </div>
             </div>
           </section>
         }
 
-        <section class="record-detail-section">
-          <h3>Uploaded payment proof</h3>
+        <section class="bbg-detail-section">
+          <div class="bbg-detail-section-header">
+            <h3>Uploaded Payment Proof</h3>
+          </div>
           @if (proof['proof_file_url']) {
-            <div class="proof-preview-container" style="margin: 12px 0;">
-              <img
-                [src]="asUrl(proof['proof_file_url'])"
-                alt="Payment proof screenshot"
-                style="max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; display: block;"
-              />
-            </div>
-            <div style="margin-top: 12px;">
-              <a
-                [href]="asUrl(proof['proof_file_url'])"
-                download
-                target="_blank"
-                rel="noopener"
-                class="secondary-action"
-                style="display: inline-block; padding: 8px 16px; text-decoration: none;"
-              >
-                Download Original Proof
-              </a>
-            </div>
+            @if (isPdfUrl(proof['proof_file_url'])) {
+              <div class="bbg-doc-attachment-card">
+                <div class="doc-meta">
+                  <span class="doc-badge">PDF</span>
+                  <strong>Submitted PDF Payment Receipt</strong>
+                </div>
+                <a [href]="asUrl(proof['proof_file_url'])" target="_blank" rel="noopener noreferrer" class="bbg-btn-primary">
+                  Open PDF ↗
+                </a>
+              </div>
+            } @else if (!isImageBroken(proof['proof_file_url'])) {
+              <div class="bbg-media-stage">
+                <img
+                  [src]="asUrl(proof['proof_file_url'])"
+                  alt="Payment proof screenshot"
+                  (error)="markBrokenImage(proof['proof_file_url'])"
+                  (click)="openLightbox(proof['proof_file_url'], 'Payment proof receipt')"
+                />
+              </div>
+            } @else {
+              <div class="bbg-media-placeholder">
+                <span class="placeholder-icon" aria-hidden="true">🖼️</span>
+                <span>Image preview could not be rendered. Use the download button below.</span>
+              </div>
+            }
           } @else {
-            <p>No preview URL is available for this receipt.</p>
+            <p class="record-detail-empty">No preview URL is available for this receipt.</p>
           }
         </section>
       </div>
     }
+    <footer workspace-drawer-footer>
+      <button type="button" class="bbg-btn-secondary" (click)="showReceiptPreviewDrawer.set(false)">
+        Close
+      </button>
+      @if (selectedProofForPreview()?.['proof_file_url']; as fileUrl) {
+        <a
+          [href]="asUrl(fileUrl)"
+          download
+          target="_blank"
+          rel="noopener noreferrer"
+          class="bbg-btn-primary"
+        >
+          Download Original Proof
+        </a>
+      }
+    </footer>
   </app-workspace-drawer>
 
   <app-workspace-drawer
     [open]="showProofDrawer()"
     title="Upload subscription payment proof"
-    description="Upload a receipt and optionally include the payment reference."
+    description="Attach your payment receipt and optionally include the UTR or transaction reference."
+    eyebrow="SUBSCRIPTION PAYMENT"
     (closed)="closeProofDrawer()"
   >
-    <form class="workspace-edit-form" (submit)="$event.preventDefault(); uploadProof()">
+    <form class="bbg-drawer-form" (submit)="$event.preventDefault(); uploadProof()">
       @if (proofFile(); as file) {
-        <div class="proof-ready">
-          <strong>{{ file.name }}</strong
-          ><span>{{ fileSize(file.size) }}</span>
+        <div class="bbg-doc-attachment-card">
+          <div class="doc-meta">
+            <span class="doc-badge">{{ file.type === 'application/pdf' ? 'PDF' : 'IMAGE' }}</span>
+            <strong>{{ file.name }}</strong>
+          </div>
+          <span>{{ fileSize(file.size) }}</span>
         </div>
       }
-      <label class="workspace-message-label"
-        >Payment reference (optional)<input
+      <label class="bbg-field">
+        <span class="bbg-field-label">Payment / UTR reference <span class="bbg-optional">(Optional)</span></span>
+        <input
           type="text"
           maxlength="150"
           [value]="proofPaymentReference()"
           (input)="proofPaymentReference.set(inputValue($event))"
-          placeholder="Transaction or UTR reference"
-      /></label>
+          placeholder="Enter UPI UTR or bank transaction reference"
+        />
+      </label>
       @if (error()) {
-        <p class="workspace-edit-error" role="alert">{{ error() }}</p>
+        <p class="bbg-drawer-alert error" role="alert">{{ error() }}</p>
       }
-      <footer>
-        <button type="button" class="refresh" (click)="closeProofDrawer()" [disabled]="busy()">
-          Cancel</button
-        ><button type="submit" class="secondary-action" [disabled]="busy() || !proofFile()">
-          {{ busy() ? 'Uploading…' : 'Upload receipt' }}
+      <footer class="bbg-drawer-footer">
+        <button type="button" class="bbg-btn-secondary" (click)="closeProofDrawer()" [disabled]="busy()">
+          Cancel
+        </button>
+        <button type="submit" class="bbg-btn-primary" [disabled]="busy() || !proofFile()">
+          {{ busy() ? 'Uploading…' : 'Upload Receipt' }}
         </button>
       </footer>
     </form>
@@ -959,78 +1660,91 @@
   <app-workspace-drawer
     [open]="showPaymentQrDrawer()"
     title="Edit payment QR configuration"
-    description="This configuration applies to new subscription requests only."
+    description="Applies to new subscription payment requests without altering historical snapshots."
+    eyebrow="PAYMENT SETTINGS"
     (closed)="closePaymentQrDrawer()"
   >
-    <form class="workspace-edit-form" (submit)="$event.preventDefault(); savePaymentQrConfig()">
-      @if (summary()?.['qr_url']) {
-        <img
-          class="payment-qr-preview"
-          [src]="asUrl(summary()?.['qr_url'])"
-          alt="Current BBG UPI payment QR"
-        />
+    <form class="bbg-drawer-form" (submit)="$event.preventDefault(); savePaymentQrConfig()">
+      @if (summary()?.['qr_url'] && !isImageBroken(summary()?.['qr_url'])) {
+        <div class="bbg-media-stage">
+          <img
+            [src]="asUrl(summary()?.['qr_url'])"
+            alt="Current BBG UPI payment QR"
+            (error)="markBrokenImage(summary()?.['qr_url'])"
+            (click)="openLightbox(summary()?.['qr_url'], 'Current BBG UPI payment QR')"
+          />
+        </div>
       }
-      <label class="workspace-message-label"
-        >Payee name<input
+      <label class="bbg-field">
+        <span class="bbg-field-label">Payee name <span class="bbg-required">*</span></span>
+        <input
           type="text"
           maxlength="150"
           [value]="qrPayeeName()"
           (input)="qrPayeeName.set(inputValue($event))"
-          placeholder="BBG account name"
+          placeholder="Bavdhan Business Group"
           required
-      /></label>
-      <label class="workspace-message-label"
-        >UPI ID<input
+        />
+      </label>
+      <label class="bbg-field">
+        <span class="bbg-field-label">Official UPI ID <span class="bbg-required">*</span></span>
+        <input
           type="text"
           maxlength="150"
           [value]="qrUpiId()"
           (input)="qrUpiId.set(inputValue($event))"
           placeholder="payments@upi"
           required
-      /></label>
-      <label class="workspace-message-label"
-        >Payment instructions<textarea
+        />
+      </label>
+      <label class="bbg-field">
+        <span class="bbg-field-label">Payment instructions <span class="bbg-optional">(Optional)</span></span>
+        <textarea
           rows="3"
           maxlength="1000"
           [value]="qrInstructions()"
           (input)="qrInstructions.set(inputValue($event))"
-          placeholder="Optional instructions for business owners"
+          placeholder="Helpful payment guidance shown to business owners during checkout"
         ></textarea>
       </label>
-      <label class="workspace-message-label"
-        >New QR image<input
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          (change)="setPaymentQrFile($event)"
-          [disabled]="busy()"
-        /><small
-          >JPG, PNG or WEBP, up to 10 MB. Uploading a new QR creates a new version.</small
-        ></label
-      >
+      <div class="bbg-field">
+        <span class="bbg-field-label">New QR image <span class="bbg-required">*</span></span>
+        <label class="bbg-upload-dropzone">
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            (change)="setPaymentQrFile($event)"
+            [disabled]="busy()"
+          />
+          <span class="upload-icon" aria-hidden="true">⬆️</span>
+          <strong>{{ qrFile() ? qrFile()!.name : 'Click to select a new UPI QR image' }}</strong>
+          <small>JPG, PNG or WEBP up to 10 MB. Saving publishes a new versioned QR.</small>
+        </label>
+      </div>
       @if (qrPreviewUrl(); as preview) {
         <div class="qr-selected-preview">
-          <img [src]="preview" alt="Selected payment QR preview" /><span
-            >Selected: {{ qrFile()?.name }}</span
-          >
+          <img [src]="preview" alt="Selected payment QR preview" />
+          <span>Selected file: {{ qrFile()?.name }}</span>
         </div>
       }
       @if (error()) {
-        <p class="workspace-edit-error" role="alert">{{ error() }}</p>
+        <p class="bbg-drawer-alert error" role="alert">{{ error() }}</p>
       }
-      <footer>
+      <footer class="bbg-drawer-footer">
         <button
           type="button"
-          class="refresh"
+          class="bbg-btn-secondary"
           (click)="showPaymentQrDrawer.set(false)"
           [disabled]="busy()"
         >
-          Cancel</button
-        ><button
+          Cancel
+        </button>
+        <button
           type="submit"
-          class="secondary-action"
+          class="bbg-btn-primary"
           [disabled]="busy() || !qrPayeeName().trim() || !qrUpiId().trim() || !qrFile()"
         >
-          {{ busy() ? 'Saving…' : 'Save payment QR configuration' }}
+          {{ busy() ? 'Saving…' : 'Save Payment QR' }}
         </button>
       </footer>
     </form>
@@ -1039,154 +1753,169 @@
   <app-workspace-drawer
     [open]="showPlanEditDrawer()"
     title="Edit subscription plan"
-    description="Update plan pricing, description, and active status."
+    description="Update plan pricing, description, included features, and availability."
+    eyebrow="SUBSCRIPTION PLANS"
     (closed)="closePlanEditDrawer()"
   >
-    <form class="workspace-edit-form" (submit)="$event.preventDefault(); savePlanEdit()">
-      <label class="workspace-message-label"
-        >Plan code
-        <input type="text" [value]="editingPlanCode()" disabled />
-        <small>Plan code and billing cycle are immutable.</small>
-      </label>
-      <label class="workspace-message-label"
-        >Plan name
-        <input
-          type="text"
-          maxlength="100"
-          [value]="editingPlanName()"
-          (input)="editingPlanName.set(inputValue($event))"
-          required
-        />
-      </label>
-      <label class="workspace-message-label"
-        >Price (₹)
-        <input
-          type="number"
-          step="0.01"
-          min="0"
-          [value]="editingPlanPrice()"
-          (input)="editingPlanPrice.set(inputValue($event))"
-          required
-        />
-      </label>
-      <label class="workspace-message-label"
-        >Plan status
-        <select [value]="editingPlanStatus()" (change)="editingPlanStatus.set(inputValue($event))">
-          <option value="ACTIVE">ACTIVE</option>
-          <option value="INACTIVE">INACTIVE</option>
-          <option value="ARCHIVED">ARCHIVED</option>
-        </select>
-      </label>
-      <label class="workspace-message-label"
-        >Description
-        <textarea
-          rows="4"
-          maxlength="1000"
-          [value]="editingPlanDescription()"
-          (input)="editingPlanDescription.set(inputValue($event))"
-          placeholder="Brief description of plan features and limits"
-        ></textarea>
-      </label>
-
-      <div class="entitlements-config-block">
-        <h4>Included Database Entitlements & Limits</h4>
-        <div class="entitlement-checkbox-row">
-          <label>
-            <input
-              type="checkbox"
-              [checked]="editingPlanEntitlements()['business.profile'] === true"
-              (change)="setEditPlanEntitlement('business.profile', $any($event.target).checked)"
-            />
-            <span>Business Profile (<code>business.profile</code>)</span>
-          </label>
-        </div>
-        <div class="entitlement-checkbox-row">
-          <label>
-            <input
-              type="checkbox"
-              [checked]="editingPlanEntitlements()['storefront.enabled'] === true"
-              (change)="setEditPlanEntitlement('storefront.enabled', $any($event.target).checked)"
-            />
-            <span>Storefront Enabled (<code>storefront.enabled</code>)</span>
-          </label>
-        </div>
-        <div class="entitlement-checkbox-row">
-          <label>
-            <input
-              type="checkbox"
-              [checked]="editingPlanEntitlements()['catalogue.enabled'] === true"
-              (change)="setEditPlanEntitlement('catalogue.enabled', $any($event.target).checked)"
-            />
-            <span>Catalogue Enabled (<code>catalogue.enabled</code>)</span>
-          </label>
-        </div>
-        <label class="workspace-message-label">
-          Product Limit (<code>product.limit</code>)
-          <input
-            type="text"
-            [value]="editingPlanEntitlements()['product.limit'] || '50'"
-            (input)="setEditPlanEntitlement('product.limit', inputValue($event))"
-            placeholder="e.g. 50 or UNLIMITED"
-          />
+    <form class="bbg-drawer-form" (submit)="$event.preventDefault(); savePlanEdit()">
+      <div class="bbg-form-grid-2">
+        <label class="bbg-field">
+          <span class="bbg-field-label">Plan code</span>
+          <input type="text" [value]="editingPlanCode()" disabled />
+          <small class="bbg-field-hint">Plan code and billing cycle cannot be changed.</small>
         </label>
-        <div class="entitlement-checkbox-row">
-          <label>
-            <input
-              type="checkbox"
-              [checked]="editingPlanEntitlements()['promotions.enabled'] === true"
-              (change)="setEditPlanEntitlement('promotions.enabled', $any($event.target).checked)"
-            />
-            <span>Promotions Enabled (<code>promotions.enabled</code>)</span>
-          </label>
-        </div>
-        <label class="workspace-message-label">
-          Promotions Limit (<code>promotions.limit</code>)
-          <input
-            type="text"
-            [value]="editingPlanEntitlements()['promotions.limit'] || '10'"
-            (input)="setEditPlanEntitlement('promotions.limit', inputValue($event))"
-            placeholder="e.g. 10 or UNLIMITED"
-          />
-        </label>
-        <div class="entitlement-checkbox-row">
-          <label>
-            <input
-              type="checkbox"
-              [checked]="editingPlanEntitlements()['advanced.reports.enabled'] === true"
-              (change)="
-                setEditPlanEntitlement('advanced.reports.enabled', $any($event.target).checked)
-              "
-            />
-            <span>Advanced Reports Enabled (<code>advanced.reports.enabled</code>)</span>
-          </label>
-        </div>
-        <label class="workspace-message-label">
-          Support Level (<code>support.level</code>)
-          <select
-            [value]="editingPlanEntitlements()['support.level'] || 'STANDARD'"
-            (change)="setEditPlanEntitlement('support.level', inputValue($event))"
-          >
-            <option value="BASIC">BASIC</option>
-            <option value="STANDARD">STANDARD</option>
-            <option value="PRIORITY">PRIORITY</option>
-            <option value="DEDICATED">DEDICATED</option>
+        <label class="bbg-field">
+          <span class="bbg-field-label">Plan status <span class="bbg-required">*</span></span>
+          <select [value]="editingPlanStatus()" (change)="editingPlanStatus.set(inputValue($event))">
+            <option value="ACTIVE">Active</option>
+            <option value="INACTIVE">Inactive</option>
+            <option value="ARCHIVED">Archived</option>
           </select>
         </label>
       </div>
 
+      <div class="bbg-form-grid-2">
+        <label class="bbg-field">
+          <span class="bbg-field-label">Plan name <span class="bbg-required">*</span></span>
+          <input
+            type="text"
+            maxlength="100"
+            [value]="editingPlanName()"
+            (input)="editingPlanName.set(inputValue($event))"
+            required
+          />
+        </label>
+        <label class="bbg-field">
+          <span class="bbg-field-label">Price (₹) <span class="bbg-required">*</span></span>
+          <input
+            type="number"
+            step="0.01"
+            min="0"
+            [value]="editingPlanPrice()"
+            (input)="editingPlanPrice.set(inputValue($event))"
+            required
+          />
+        </label>
+      </div>
+
+      <label class="bbg-field">
+        <span class="bbg-field-label">Plan description <span class="bbg-optional">(Optional)</span></span>
+        <textarea
+          rows="3"
+          maxlength="1000"
+          [value]="editingPlanDescription()"
+          (input)="editingPlanDescription.set(inputValue($event))"
+          placeholder="Summarize key benefits and ideal business size for this tier"
+        ></textarea>
+      </label>
+
+      <div class="bbg-form-section">
+        <h4 class="bbg-form-section-title">Included Plan Features &amp; Limits</h4>
+        <label class="bbg-check-row">
+          <input
+            type="checkbox"
+            [checked]="editingPlanEntitlements()['business.profile'] === true"
+            (change)="setEditPlanEntitlement('business.profile', $any($event.target).checked)"
+          />
+          <span class="bbg-check-copy">
+            <strong>Business Profile Listing</strong>
+            <small>Verified directory profile and business contact listing</small>
+          </span>
+        </label>
+        <label class="bbg-check-row">
+          <input
+            type="checkbox"
+            [checked]="editingPlanEntitlements()['storefront.enabled'] === true"
+            (change)="setEditPlanEntitlement('storefront.enabled', $any($event.target).checked)"
+          />
+          <span class="bbg-check-copy">
+            <strong>Public Storefront</strong>
+            <small>Dedicated storefront page with direct enquiry and ordering options</small>
+          </span>
+        </label>
+        <label class="bbg-check-row">
+          <input
+            type="checkbox"
+            [checked]="editingPlanEntitlements()['catalogue.enabled'] === true"
+            (change)="setEditPlanEntitlement('catalogue.enabled', $any($event.target).checked)"
+          />
+          <span class="bbg-check-copy">
+            <strong>Product &amp; Service Catalogue</strong>
+            <small>Publish products, pricing, categories, and media galleries</small>
+          </span>
+        </label>
+        <label class="bbg-check-row">
+          <input
+            type="checkbox"
+            [checked]="editingPlanEntitlements()['promotions.enabled'] === true"
+            (change)="setEditPlanEntitlement('promotions.enabled', $any($event.target).checked)"
+          />
+          <span class="bbg-check-copy">
+            <strong>Promotional Posts</strong>
+            <small>Create and publish marketplace announcements and offers</small>
+          </span>
+        </label>
+        <label class="bbg-check-row">
+          <input
+            type="checkbox"
+            [checked]="editingPlanEntitlements()['advanced.reports.enabled'] === true"
+            (change)="
+              setEditPlanEntitlement('advanced.reports.enabled', $any($event.target).checked)
+            "
+          />
+          <span class="bbg-check-copy">
+            <strong>Advanced Business Analytics</strong>
+            <small>Access detailed performance and engagement insights</small>
+          </span>
+        </label>
+
+        <div class="bbg-form-grid-3">
+          <label class="bbg-field">
+            <span class="bbg-field-label">Product limit</span>
+            <input
+              type="text"
+              [value]="editingPlanEntitlements()['product.limit'] || '50'"
+              (input)="setEditPlanEntitlement('product.limit', inputValue($event))"
+              placeholder="50 or UNLIMITED"
+            />
+          </label>
+          <label class="bbg-field">
+            <span class="bbg-field-label">Promotions limit</span>
+            <input
+              type="text"
+              [value]="editingPlanEntitlements()['promotions.limit'] || '10'"
+              (input)="setEditPlanEntitlement('promotions.limit', inputValue($event))"
+              placeholder="10 or UNLIMITED"
+            />
+          </label>
+          <label class="bbg-field">
+            <span class="bbg-field-label">Support tier</span>
+            <select
+              [value]="editingPlanEntitlements()['support.level'] || 'STANDARD'"
+              (change)="setEditPlanEntitlement('support.level', inputValue($event))"
+            >
+              <option value="BASIC">Basic</option>
+              <option value="STANDARD">Standard</option>
+              <option value="PRIORITY">Priority</option>
+              <option value="DEDICATED">Dedicated</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
       @if (error()) {
-        <p class="workspace-edit-error" role="alert">{{ error() }}</p>
+        <p class="bbg-drawer-alert error" role="alert">{{ error() }}</p>
       }
-      <footer>
-        <button type="button" class="refresh" (click)="closePlanEditDrawer()" [disabled]="busy()">
+      <footer class="bbg-drawer-footer">
+        <button type="button" class="bbg-btn-secondary" (click)="closePlanEditDrawer()" [disabled]="busy()">
           Cancel
         </button>
         <button
           type="submit"
-          class="secondary-action"
+          class="bbg-btn-primary"
           [disabled]="busy() || !editingPlanName().trim() || !editingPlanPrice()"
         >
-          {{ busy() ? 'Saving…' : 'Save plan changes' }}
+          {{ busy() ? 'Saving…' : 'Save Changes' }}
         </button>
       </footer>
     </form>
@@ -1194,171 +1923,186 @@
 
   <app-workspace-drawer
     [open]="showPlanCreateDrawer()"
-    title="New subscription plan"
-    description="Configure a new subscription tier with database-driven entitlement definitions."
+    title="Create subscription plan"
+    description="Configure a new subscription tier with pricing, billing period, and feature entitlements."
+    eyebrow="NEW SUBSCRIPTION PLAN"
     (closed)="closePlanCreateDrawer()"
   >
-    <form class="workspace-edit-form" (submit)="$event.preventDefault(); submitCreatePlan()">
-      <label class="workspace-message-label"
-        >Plan code
-        <input
-          type="text"
-          maxlength="50"
-          [value]="newPlanCode()"
-          (input)="newPlanCode.set(inputValue($event).toUpperCase())"
-          placeholder="e.g. ENTERPRISE_YEARLY"
-          required
-        />
-        <small>Unique alphanumeric code with underscores.</small>
-      </label>
-      <label class="workspace-message-label"
-        >Plan name
-        <input
-          type="text"
-          maxlength="100"
-          [value]="newPlanName()"
-          (input)="newPlanName.set(inputValue($event))"
-          placeholder="e.g. Enterprise Tier"
-          required
-        />
-      </label>
-      <label class="workspace-message-label"
-        >Billing cycle
-        <select [value]="newPlanCycle()" (change)="newPlanCycle.set(inputValue($event))">
-          <option value="QUARTERLY">Quarterly</option>
-          <option value="YEARLY">Yearly</option>
-          <option value="MONTHLY">Monthly</option>
-        </select>
-      </label>
-      <label class="workspace-message-label"
-        >Price (₹)
-        <input
-          type="number"
-          step="0.01"
-          min="0"
-          [value]="newPlanPrice()"
-          (input)="newPlanPrice.set(inputValue($event))"
-          placeholder="e.g. 4999.00"
-          required
-        />
-      </label>
-      <label class="workspace-message-label"
-        >Plan status
-        <select [value]="newPlanStatus()" (change)="newPlanStatus.set(inputValue($event))">
-          <option value="ACTIVE">ACTIVE</option>
-          <option value="INACTIVE">INACTIVE</option>
-        </select>
-      </label>
-      <label class="workspace-message-label"
-        >Description
+    <form class="bbg-drawer-form" (submit)="$event.preventDefault(); submitCreatePlan()">
+      <div class="bbg-form-grid-2">
+        <label class="bbg-field">
+          <span class="bbg-field-label">Plan code <span class="bbg-required">*</span></span>
+          <input
+            type="text"
+            maxlength="50"
+            [value]="newPlanCode()"
+            (input)="newPlanCode.set(inputValue($event).toUpperCase())"
+            placeholder="e.g. ENTERPRISE_YEARLY"
+            required
+          />
+          <small class="bbg-field-hint">Unique uppercase code with underscores.</small>
+        </label>
+        <label class="bbg-field">
+          <span class="bbg-field-label">Plan name <span class="bbg-required">*</span></span>
+          <input
+            type="text"
+            maxlength="100"
+            [value]="newPlanName()"
+            (input)="newPlanName.set(inputValue($event))"
+            placeholder="e.g. Enterprise Tier"
+            required
+          />
+        </label>
+      </div>
+
+      <div class="bbg-form-grid-3">
+        <label class="bbg-field">
+          <span class="bbg-field-label">Billing cycle <span class="bbg-required">*</span></span>
+          <select [value]="newPlanCycle()" (change)="newPlanCycle.set(inputValue($event))">
+            <option value="QUARTERLY">Quarterly</option>
+            <option value="YEARLY">Yearly</option>
+            <option value="MONTHLY">Monthly</option>
+          </select>
+        </label>
+        <label class="bbg-field">
+          <span class="bbg-field-label">Price (₹) <span class="bbg-required">*</span></span>
+          <input
+            type="number"
+            step="0.01"
+            min="0"
+            [value]="newPlanPrice()"
+            (input)="newPlanPrice.set(inputValue($event))"
+            placeholder="4999.00"
+            required
+          />
+        </label>
+        <label class="bbg-field">
+          <span class="bbg-field-label">Initial status <span class="bbg-required">*</span></span>
+          <select [value]="newPlanStatus()" (change)="newPlanStatus.set(inputValue($event))">
+            <option value="ACTIVE">Active</option>
+            <option value="INACTIVE">Inactive</option>
+          </select>
+        </label>
+      </div>
+
+      <label class="bbg-field">
+        <span class="bbg-field-label">Plan description <span class="bbg-optional">(Optional)</span></span>
         <textarea
           rows="3"
           maxlength="1000"
           [value]="newPlanDescription()"
           (input)="newPlanDescription.set(inputValue($event))"
-          placeholder="Brief description of who this plan is for"
+          placeholder="Brief summary of who this plan is designed for"
         ></textarea>
       </label>
 
-      <div class="entitlements-config-block">
-        <h4>Included Database Entitlements & Limits</h4>
-        <div class="entitlement-checkbox-row">
-          <label>
-            <input
-              type="checkbox"
-              [checked]="newPlanEntitlements()['business.profile'] === true"
-              (change)="setNewPlanEntitlement('business.profile', $any($event.target).checked)"
-            />
-            <span>Business Profile (<code>business.profile</code>)</span>
-          </label>
-        </div>
-        <div class="entitlement-checkbox-row">
-          <label>
-            <input
-              type="checkbox"
-              [checked]="newPlanEntitlements()['storefront.enabled'] === true"
-              (change)="setNewPlanEntitlement('storefront.enabled', $any($event.target).checked)"
-            />
-            <span>Storefront Enabled (<code>storefront.enabled</code>)</span>
-          </label>
-        </div>
-        <div class="entitlement-checkbox-row">
-          <label>
-            <input
-              type="checkbox"
-              [checked]="newPlanEntitlements()['catalogue.enabled'] === true"
-              (change)="setNewPlanEntitlement('catalogue.enabled', $any($event.target).checked)"
-            />
-            <span>Catalogue Enabled (<code>catalogue.enabled</code>)</span>
-          </label>
-        </div>
-        <label class="workspace-message-label">
-          Product Limit (<code>product.limit</code>)
+      <div class="bbg-form-section">
+        <h4 class="bbg-form-section-title">Included Plan Features &amp; Limits</h4>
+        <label class="bbg-check-row">
           <input
-            type="text"
-            [value]="newPlanEntitlements()['product.limit'] || '50'"
-            (input)="setNewPlanEntitlement('product.limit', inputValue($event))"
-            placeholder="e.g. 50 or UNLIMITED"
+            type="checkbox"
+            [checked]="newPlanEntitlements()['business.profile'] === true"
+            (change)="setNewPlanEntitlement('business.profile', $any($event.target).checked)"
           />
+          <span class="bbg-check-copy">
+            <strong>Business Profile Listing</strong>
+            <small>Verified directory profile and business contact listing</small>
+          </span>
         </label>
-        <div class="entitlement-checkbox-row">
-          <label>
-            <input
-              type="checkbox"
-              [checked]="newPlanEntitlements()['promotions.enabled'] === true"
-              (change)="setNewPlanEntitlement('promotions.enabled', $any($event.target).checked)"
-            />
-            <span>Promotions Enabled (<code>promotions.enabled</code>)</span>
-          </label>
-        </div>
-        <label class="workspace-message-label">
-          Promotions Limit (<code>promotions.limit</code>)
+        <label class="bbg-check-row">
           <input
-            type="text"
-            [value]="newPlanEntitlements()['promotions.limit'] || '10'"
-            (input)="setNewPlanEntitlement('promotions.limit', inputValue($event))"
-            placeholder="e.g. 10 or UNLIMITED"
+            type="checkbox"
+            [checked]="newPlanEntitlements()['storefront.enabled'] === true"
+            (change)="setNewPlanEntitlement('storefront.enabled', $any($event.target).checked)"
           />
+          <span class="bbg-check-copy">
+            <strong>Public Storefront</strong>
+            <small>Dedicated storefront page with direct enquiry and ordering options</small>
+          </span>
         </label>
-        <div class="entitlement-checkbox-row">
-          <label>
+        <label class="bbg-check-row">
+          <input
+            type="checkbox"
+            [checked]="newPlanEntitlements()['catalogue.enabled'] === true"
+            (change)="setNewPlanEntitlement('catalogue.enabled', $any($event.target).checked)"
+          />
+          <span class="bbg-check-copy">
+            <strong>Product &amp; Service Catalogue</strong>
+            <small>Publish products, pricing, categories, and media galleries</small>
+          </span>
+        </label>
+        <label class="bbg-check-row">
+          <input
+            type="checkbox"
+            [checked]="newPlanEntitlements()['promotions.enabled'] === true"
+            (change)="setNewPlanEntitlement('promotions.enabled', $any($event.target).checked)"
+          />
+          <span class="bbg-check-copy">
+            <strong>Promotional Posts</strong>
+            <small>Create and publish marketplace announcements and offers</small>
+          </span>
+        </label>
+        <label class="bbg-check-row">
+          <input
+            type="checkbox"
+            [checked]="newPlanEntitlements()['advanced.reports.enabled'] === true"
+            (change)="
+              setNewPlanEntitlement('advanced.reports.enabled', $any($event.target).checked)
+            "
+          />
+          <span class="bbg-check-copy">
+            <strong>Advanced Business Analytics</strong>
+            <small>Access detailed performance and engagement insights</small>
+          </span>
+        </label>
+
+        <div class="bbg-form-grid-3">
+          <label class="bbg-field">
+            <span class="bbg-field-label">Product limit</span>
             <input
-              type="checkbox"
-              [checked]="newPlanEntitlements()['advanced.reports.enabled'] === true"
-              (change)="
-                setNewPlanEntitlement('advanced.reports.enabled', $any($event.target).checked)
-              "
+              type="text"
+              [value]="newPlanEntitlements()['product.limit'] || '50'"
+              (input)="setNewPlanEntitlement('product.limit', inputValue($event))"
+              placeholder="50 or UNLIMITED"
             />
-            <span>Advanced Reports Enabled (<code>advanced.reports.enabled</code>)</span>
+          </label>
+          <label class="bbg-field">
+            <span class="bbg-field-label">Promotions limit</span>
+            <input
+              type="text"
+              [value]="newPlanEntitlements()['promotions.limit'] || '10'"
+              (input)="setNewPlanEntitlement('promotions.limit', inputValue($event))"
+              placeholder="10 or UNLIMITED"
+            />
+          </label>
+          <label class="bbg-field">
+            <span class="bbg-field-label">Support tier</span>
+            <select
+              [value]="newPlanEntitlements()['support.level'] || 'STANDARD'"
+              (change)="setNewPlanEntitlement('support.level', inputValue($event))"
+            >
+              <option value="BASIC">Basic</option>
+              <option value="STANDARD">Standard</option>
+              <option value="PRIORITY">Priority</option>
+              <option value="DEDICATED">Dedicated</option>
+            </select>
           </label>
         </div>
-        <label class="workspace-message-label">
-          Support Level (<code>support.level</code>)
-          <select
-            [value]="newPlanEntitlements()['support.level'] || 'STANDARD'"
-            (change)="setNewPlanEntitlement('support.level', inputValue($event))"
-          >
-            <option value="BASIC">BASIC</option>
-            <option value="STANDARD">STANDARD</option>
-            <option value="PRIORITY">PRIORITY</option>
-            <option value="DEDICATED">DEDICATED</option>
-          </select>
-        </label>
       </div>
 
       @if (error()) {
-        <p class="workspace-edit-error" role="alert">{{ error() }}</p>
+        <p class="bbg-drawer-alert error" role="alert">{{ error() }}</p>
       }
-      <footer>
-        <button type="button" class="refresh" (click)="closePlanCreateDrawer()" [disabled]="busy()">
+      <footer class="bbg-drawer-footer">
+        <button type="button" class="bbg-btn-secondary" (click)="closePlanCreateDrawer()" [disabled]="busy()">
           Cancel
         </button>
         <button
           type="submit"
-          class="secondary-action"
+          class="bbg-btn-primary"
           [disabled]="busy() || !newPlanCode().trim() || !newPlanName().trim() || !newPlanPrice()"
         >
-          {{ busy() ? 'Creating…' : 'Create subscription plan' }}
+          {{ busy() ? 'Creating…' : 'Create Plan' }}
         </button>
       </footer>
     </form>
@@ -1367,16 +2111,17 @@
   <app-workspace-drawer
     [open]="showTeamMemberDrawer()"
     title="Add or invite team member"
-    description="Assign existing BBG users to your business workspace or generate an invitation token."
+    description="Assign an existing BBG user to your business workspace or generate an email invitation."
+    eyebrow="TEAM MANAGEMENT"
     (closed)="closeTeamMemberDrawer()"
   >
-    <div class="team-member-drawer-tabs">
+    <div class="bbg-segmented-tabs">
       <button
         type="button"
         [class.active]="teamMemberMode() === 'add'"
         (click)="teamMemberMode.set('add')"
       >
-        Search & Add User
+        Search Existing User
       </button>
       <button
         type="button"
@@ -1388,51 +2133,56 @@
     </div>
 
     @if (teamMemberMode() === 'add') {
-      <div class="team-search-form">
-        <label class="workspace-message-label">
-          Search user by email
-          <div class="input-action-row">
+      <div class="bbg-drawer-form">
+        <div class="bbg-field">
+          <label class="bbg-field-label" for="team-search-email">
+            Search user by email <span class="bbg-required">*</span>
+          </label>
+          <div class="bbg-input-action-row">
             <input
+              id="team-search-email"
               type="email"
               [value]="teamSearchEmail()"
               (input)="teamSearchEmail.set(inputValue($event))"
               (keydown.enter)="$event.preventDefault(); searchEligibleUsers()"
-              placeholder="user@example.com"
+              placeholder="colleague@example.com"
             />
             <button
               type="button"
-              class="secondary-action"
+              class="bbg-btn-primary"
               [disabled]="teamSearchLoading() || !teamSearchEmail().trim()"
               (click)="searchEligibleUsers()"
             >
               {{ teamSearchLoading() ? 'Searching…' : 'Search' }}
             </button>
           </div>
-          <small>Search for registered users by their exact email address.</small>
-        </label>
+          <small class="bbg-field-hint">Enter the exact email address registered with their BBG account.</small>
+        </div>
 
         @if (teamSearchResults().length) {
           <div class="team-results-list">
-            @for (user of teamSearchResults(); track user['id']) {
+            @for (user of teamSearchResults(); track $index) {
               <div
                 class="team-user-row"
-                [class.selected]="teamSelectedUserId() === asNumber(user['id'])"
+                [class.selected]="teamSelectedUserId() === asNumber(user['id'] ?? user['user_id'])"
                 (click)="selectUserToAdd(user)"
               >
                 <div class="team-user-info">
-                  <strong>{{ user['full_name'] || user['name'] || user['email'] }}</strong>
-                  <span>{{ user['email'] }}</span>
-                  @if (user['mobile']) {
+                  <strong>{{ displayText(user['full_name'] ?? user['name'] ?? user['email']) }}</strong>
+                  <span>{{ displayText(user['email']) }}</span>
+                  @if (hasDisplayValue(user['mobile'])) {
                     <small>{{ user['mobile'] }}</small>
                   }
                 </div>
                 <button
                   type="button"
                   [class]="
-                    teamSelectedUserId() === asNumber(user['id']) ? 'selected-pill' : 'refresh'
+                    teamSelectedUserId() === asNumber(user['id'] ?? user['user_id'])
+                      ? 'bbg-btn-primary'
+                      : 'bbg-btn-secondary'
                   "
                 >
-                  {{ teamSelectedUserId() === asNumber(user['id']) ? '✓ Selected' : 'Select' }}
+                  {{ teamSelectedUserId() === asNumber(user['id'] ?? user['user_id']) ? '✓ Selected' : 'Select' }}
                 </button>
               </div>
             }
@@ -1440,13 +2190,13 @@
         }
 
         @if (teamSelectedUserId()) {
-          <form class="workspace-edit-form" (submit)="$event.preventDefault(); submitAddMember()">
-            <label class="workspace-message-label">
-              Selected user
+          <form class="bbg-drawer-form" (submit)="$event.preventDefault(); submitAddMember()">
+            <label class="bbg-field">
+              <span class="bbg-field-label">Selected account</span>
               <input type="text" [value]="teamSelectedUserName()" disabled />
             </label>
-            <label class="workspace-message-label">
-              Assign role
+            <label class="bbg-field">
+              <span class="bbg-field-label">Assign workspace role <span class="bbg-required">*</span></span>
               <select
                 [value]="teamSelectedRole()"
                 (change)="teamSelectedRole.set(inputValue($event))"
@@ -1461,31 +2211,40 @@
             </label>
 
             @if (error()) {
-              <p class="workspace-edit-error" role="alert">{{ error() }}</p>
+              <p class="bbg-drawer-alert error" role="alert">{{ error() }}</p>
             }
 
-            <footer>
+            <footer class="bbg-drawer-footer">
               <button
                 type="button"
-                class="refresh"
+                class="bbg-btn-secondary"
                 (click)="closeTeamMemberDrawer()"
                 [disabled]="busy()"
               >
                 Cancel
               </button>
-              <button type="submit" class="secondary-action" [disabled]="busy()">
+              <button type="submit" class="bbg-btn-primary" [disabled]="busy()">
                 {{ busy() ? 'Adding…' : 'Add to Workspace' }}
               </button>
             </footer>
           </form>
+        } @else {
+          @if (error()) {
+            <p class="bbg-drawer-alert error" role="alert">{{ error() }}</p>
+          }
+          <footer class="bbg-drawer-footer">
+            <button type="button" class="bbg-btn-secondary" (click)="closeTeamMemberDrawer()">
+              Close
+            </button>
+          </footer>
         }
       </div>
     }
 
     @if (teamMemberMode() === 'invite') {
-      <form class="workspace-edit-form" (submit)="$event.preventDefault(); submitInviteMember()">
-        <label class="workspace-message-label">
-          Recipient email
+      <form class="bbg-drawer-form" (submit)="$event.preventDefault(); submitInviteMember()">
+        <label class="bbg-field">
+          <span class="bbg-field-label">Recipient email address <span class="bbg-required">*</span></span>
           <input
             type="email"
             [value]="teamInviteEmail()"
@@ -1494,8 +2253,8 @@
             required
           />
         </label>
-        <label class="workspace-message-label">
-          Assign role
+        <label class="bbg-field">
+          <span class="bbg-field-label">Assign workspace role <span class="bbg-required">*</span></span>
           <select [value]="teamSelectedRole()" (change)="teamSelectedRole.set(inputValue($event))">
             <option value="BUSINESS_MANAGER">Business Manager</option>
             <option value="SALES_MANAGER">Sales Manager</option>
@@ -1508,20 +2267,20 @@
 
         @if (createdInvitationToken()) {
           <div class="invitation-token-box">
-            <span>Invitation Created:</span>
+            <span>Invitation Ready</span>
             <code>{{ createdInvitationToken() }}</code>
-            <small>Share this invitation token or have the user accept it via email.</small>
+            <small>Share this invitation code with the recipient to join your workspace.</small>
           </div>
         }
 
         @if (error()) {
-          <p class="workspace-edit-error" role="alert">{{ error() }}</p>
+          <p class="bbg-drawer-alert error" role="alert">{{ error() }}</p>
         }
 
-        <footer>
+        <footer class="bbg-drawer-footer">
           <button
             type="button"
-            class="refresh"
+            class="bbg-btn-secondary"
             (click)="closeTeamMemberDrawer()"
             [disabled]="busy()"
           >
@@ -1529,10 +2288,10 @@
           </button>
           <button
             type="submit"
-            class="secondary-action"
+            class="bbg-btn-primary"
             [disabled]="busy() || !teamInviteEmail().trim()"
           >
-            {{ busy() ? 'Inviting…' : 'Generate Invitation' }}
+            {{ busy() ? 'Generating…' : 'Generate Invitation' }}
           </button>
         </footer>
       </form>
@@ -1543,15 +2302,16 @@
     [open]="showChangeRoleDrawer()"
     title="Change member role"
     description="Update the workspace permissions role assigned to this team member."
+    eyebrow="TEAM PERMISSIONS"
     (closed)="closeChangeRoleDrawer()"
   >
-    <form class="workspace-edit-form" (submit)="$event.preventDefault(); submitChangeRole()">
-      <label class="workspace-message-label">
-        Team member
+    <form class="bbg-drawer-form" (submit)="$event.preventDefault(); submitChangeRole()">
+      <label class="bbg-field">
+        <span class="bbg-field-label">Team member</span>
         <input type="text" [value]="targetMemberName()" disabled />
       </label>
-      <label class="workspace-message-label">
-        Assigned role
+      <label class="bbg-field">
+        <span class="bbg-field-label">Assigned role <span class="bbg-required">*</span></span>
         <select [value]="targetMemberRole()" (change)="targetMemberRole.set(inputValue($event))">
           <option value="BUSINESS_MANAGER">Business Manager</option>
           <option value="SALES_MANAGER">Sales Manager</option>
@@ -1563,15 +2323,15 @@
       </label>
 
       @if (error()) {
-        <p class="workspace-edit-error" role="alert">{{ error() }}</p>
+        <p class="bbg-drawer-alert error" role="alert">{{ error() }}</p>
       }
 
-      <footer>
-        <button type="button" class="refresh" (click)="closeChangeRoleDrawer()" [disabled]="busy()">
+      <footer class="bbg-drawer-footer">
+        <button type="button" class="bbg-btn-secondary" (click)="closeChangeRoleDrawer()" [disabled]="busy()">
           Cancel
         </button>
-        <button type="submit" class="secondary-action" [disabled]="busy()">
-          {{ busy() ? 'Saving…' : 'Save role change' }}
+        <button type="submit" class="bbg-btn-primary" [disabled]="busy()">
+          {{ busy() ? 'Saving…' : 'Save Changes' }}
         </button>
       </footer>
     </form>
@@ -1580,37 +2340,40 @@
   <app-workspace-drawer
     [open]="showReplyDrawer()"
     title="Reply to enquiry"
-    description="Send a response to the customer through this enquiry thread."
+    description="Send a direct response to the customer on this enquiry thread."
+    eyebrow="CUSTOMER ENQUIRY"
     (closed)="showReplyDrawer.set(false)"
   >
-    <form class="workspace-edit-form" (submit)="$event.preventDefault(); saveEnquiryReply()">
-      <label class="workspace-message-label"
-        >Your reply<textarea
+    <form class="bbg-drawer-form" (submit)="$event.preventDefault(); saveEnquiryReply()">
+      <label class="bbg-field">
+        <span class="bbg-field-label">Your response <span class="bbg-required">*</span></span>
+        <textarea
           rows="7"
           maxlength="5000"
           [value]="replyMessage()"
           (input)="replyMessage.set(inputValue($event))"
           required
-          placeholder="Write your response…"
+          placeholder="Write a helpful, clear reply for the customer…"
         ></textarea>
       </label>
       @if (error()) {
-        <p class="workspace-edit-error" role="alert">{{ error() }}</p>
+        <p class="bbg-drawer-alert error" role="alert">{{ error() }}</p>
       }
-      <footer>
+      <footer class="bbg-drawer-footer">
         <button
           type="button"
-          class="refresh"
+          class="bbg-btn-secondary"
           (click)="showReplyDrawer.set(false)"
           [disabled]="busy()"
         >
-          Cancel</button
-        ><button
+          Cancel
+        </button>
+        <button
           type="submit"
-          class="secondary-action"
+          class="bbg-btn-primary"
           [disabled]="busy() || !replyMessage().trim()"
         >
-          {{ busy() ? 'Sending…' : 'Send reply' }}
+          {{ busy() ? 'Sending…' : 'Send Reply' }}
         </button>
       </footer>
     </form>
@@ -1618,12 +2381,14 @@
 
   <app-workspace-drawer
     [open]="showPromotionComposer()"
-    [title]="draftPromotionId() ? 'Edit promotion' : 'Create promotion'"
+    [title]="draftPromotionId() ? 'Edit promotional post' : 'Create promotional post'"
     [description]="
       draftPromotionId()
-        ? 'Update your promotion draft details and manage media attachments.'
-        : 'Prepare your post and attach multiple media files.'
+        ? 'Update your promotion details and manage media attachments.'
+        : 'Compose a marketplace announcement and attach images, video, or documents.'
     "
+    eyebrow="PROMOTIONS"
+    width="wide"
     (closed)="closePromotionComposer()"
   >
     <app-promotion-composer-module
@@ -1653,4 +2418,27 @@
       (submit)="submitPromotion()"
     />
   </app-workspace-drawer>
+
+  @if (lightboxMedia(); as media) {
+    <div
+      class="bbg-lightbox-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Enlarged image preview"
+      (click)="closeLightbox()"
+    >
+      <div class="bbg-lightbox-inner" (click)="$event.stopPropagation()">
+        <button
+          type="button"
+          class="bbg-lightbox-close"
+          aria-label="Close image preview"
+          (click)="closeLightbox()"
+        >
+          ×
+        </button>
+        <img [src]="media.url" [alt]="media.caption" />
+        <span class="bbg-lightbox-caption">{{ media.caption }}</span>
+      </div>
+    </div>
+  }
 </main>

@@ -272,6 +272,7 @@ export class UserProfileDrawerComponent {
   private readonly document = inject(DOCUMENT);
 
   readonly open = signal(false);
+  readonly avatarBroken = signal(false);
   readonly switching = signal(false);
   readonly switchError = signal('');
   readonly loggingOut = signal(false);

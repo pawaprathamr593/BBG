@@ -2,6 +2,7 @@
   <div class="workspace-drawer-backdrop" aria-hidden="true" (click)="requestClose()"></div>
   <aside
     class="workspace-drawer"
+    [class.workspace-drawer-wide]="width() === 'wide'"
     [class.workspace-drawer-compact]="width() === 'compact'"
     [class.workspace-drawer-offset]="offsetHeader()"
     role="dialog"
@@ -12,12 +13,21 @@
   >
     <header class="workspace-drawer-header">
       <div class="workspace-drawer-heading">
-        @if (eyebrow()) {
-          <p class="workspace-drawer-eyebrow">{{ eyebrow() }}</p>
+        @if (eyebrow() || status()) {
+          <div class="workspace-drawer-meta-row">
+            @if (eyebrow()) {
+              <p class="workspace-drawer-eyebrow">{{ eyebrow() }}</p>
+            }
+            @if (status()) {
+              <app-status-badge [status]="status()" />
+            }
+          </div>
         }
         <h2 id="workspace-drawer-title">{{ title() }}</h2>
         @if (description()) {
-          <p id="workspace-drawer-description">{{ description() }}</p>
+          <p id="workspace-drawer-description" class="workspace-drawer-subtitle">
+            {{ description() }}
+          </p>
         }
       </div>
       <button
@@ -26,7 +36,7 @@
         aria-label="Close drawer"
         (click)="requestClose()"
       >
-        ×
+        <span aria-hidden="true">×</span>
       </button>
     </header>
     <div class="workspace-drawer-body">

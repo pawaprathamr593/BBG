@@ -79,6 +79,13 @@
                 </td>
                 <td style="text-align: right">
                   <div style="display: inline-flex; gap: 0.35rem">
+                    <button
+                      type="button"
+                      class="action-btn"
+                      (click)="view(category)"
+                    >
+                      View
+                    </button>
                     @if (canUpdate()) {
                       <button
                         type="button"
@@ -122,6 +129,13 @@
             <h3 class="category-name">{{ name(category) }}</h3>
             <p class="category-desc">{{ description(category) || 'No description provided.' }}</p>
             <footer class="category-card-actions">
+              <button
+                type="button"
+                class="action-btn"
+                (click)="view(category)"
+              >
+                View Details
+              </button>
               @if (canUpdate()) {
                 <button
                   type="button"
@@ -169,29 +183,100 @@
 </section>
 
 <app-workspace-drawer
+  [open]="detailCategory() !== null"
+  [title]="detailCategory() ? name(detailCategory()!) : 'Category Details'"
+  description="Review marketplace taxonomy placement, code, and full description."
+  eyebrow="CATEGORY DETAILS"
+  (closed)="detailCategory.set(null)"
+>
+  @if (detailCategory(); as category) {
+    <div class="bbg-detail-stack">
+      <section class="bbg-detail-section">
+        <div class="bbg-detail-section-header">
+          <h3>Category Overview</h3>
+          <span
+            class="category-type-pill"
+            [class.product]="categoryType(category) === 'PRODUCT'"
+          >
+            {{ categoryType(category) }}
+          </span>
+        </div>
+        <div class="bbg-detail-grid">
+          <div class="bbg-detail-item">
+            <span class="item-label">Category Name</span>
+            <span class="item-value">{{ name(category) }}</span>
+          </div>
+          <div class="bbg-detail-item">
+            <span class="item-label">Category Code</span>
+            <span class="item-value"><span class="bbg-code-pill">{{ code(category) || 'Not set' }}</span></span>
+          </div>
+          <div class="bbg-detail-item">
+            <span class="item-label">Parent Category</span>
+            <span class="item-value">{{ parentName(category) }}</span>
+          </div>
+          <div class="bbg-detail-item">
+            <span class="item-label">Display Order</span>
+            <span class="item-value">{{ order(category) }}</span>
+          </div>
+          <div class="bbg-detail-item span-full">
+            <span class="item-label">Description</span>
+            <span class="item-value is-prose" [class.is-empty]="!category['description']">
+              {{ description(category) }}
+            </span>
+          </div>
+        </div>
+      </section>
+    </div>
+  }
+  <footer workspace-drawer-footer>
+    <button type="button" class="bbg-btn-secondary" (click)="detailCategory.set(null)">
+      Close
+    </button>
+    @if (canUpdate() && detailCategory()) {
+      <button type="button" class="bbg-btn-primary" (click)="editFromDetail()">
+        Edit Category
+      </button>
+    }
+  </footer>
+</app-workspace-drawer>
+
+<app-workspace-drawer
   [open]="drawerOpen()"
   [title]="editingId() === null ? 'Create Marketplace Category' : 'Edit Marketplace Category'"
-  description="Maintain the category taxonomy used by marketplace listings."
+  description="Maintain the category taxonomy used by marketplace business and product listings."
   eyebrow="CATEGORY TAXONOMY"
   (closed)="drawerOpen.set(false)"
 >
-  <form class="category-form" (ngSubmit)="save()">
-    <label class="form-field">
-      <span class="field-label">Category Code <span class="required">*</span></span>
-      <input
-        type="text"
-        name="categoryCode"
-        [ngModel]="form().category_code"
-        (ngModelChange)="updateField('category_code', $event)"
-        maxlength="80"
-        required
-        class="form-input"
-        placeholder="e.g. ELECTRONICS_MOBILE"
-      />
-    </label>
+  <form class="bbg-drawer-form" (ngSubmit)="save()">
+    <div class="bbg-form-grid-2">
+      <label class="bbg-field">
+        <span class="bbg-field-label">Category code <span class="bbg-required">*</span></span>
+        <input
+          type="text"
+          name="categoryCode"
+          [ngModel]="form().category_code"
+          (ngModelChange)="updateField('category_code', $event)"
+          maxlength="80"
+          required
+          placeholder="e.g. ELECTRONICS_MOBILE"
+        />
+      </label>
 
-    <label class="form-field">
-      <span class="field-label">Category Name <span class="required">*</span></span>
+      <label class="bbg-field">
+        <span class="bbg-field-label">Category type <span class="bbg-required">*</span></span>
+        <select
+          name="categoryType"
+          [ngModel]="form().category_type"
+          (ngModelChange)="updateField('category_type', $event)"
+        >
+          <option value="BUSINESS">Business Category</option>
+          <option value="PRODUCT">Product Category</option>
+        </select>
+      </label>
+    </div>
+
+    <label class="bbg-field">
+      <span class="bbg-field-label">Category name <span class="bbg-required">*</span></span>
       <input
         type="text"
         name="categoryName"
@@ -199,72 +284,57 @@
         (ngModelChange)="updateField('category_name', $event)"
         maxlength="150"
         required
-        class="form-input"
         placeholder="e.g. Mobile Phones & Accessories"
       />
     </label>
 
-    <label class="form-field">
-      <span class="field-label">Category Type</span>
-      <select
-        name="categoryType"
-        [ngModel]="form().category_type"
-        (ngModelChange)="updateField('category_type', $event)"
-        class="form-select"
-      >
-        <option value="BUSINESS">Business Category</option>
-        <option value="PRODUCT">Product Category</option>
-      </select>
-    </label>
+    <div class="bbg-form-grid-2">
+      <label class="bbg-field">
+        <span class="bbg-field-label">Parent category <span class="bbg-optional">(Optional)</span></span>
+        <select
+          name="parentCategory"
+          [ngModel]="form().parent_category_id"
+          (ngModelChange)="updateField('parent_category_id', $event)"
+        >
+          <option value="">No parent category (Top Level)</option>
+          @for (parent of parentCategories(); track categoryId(parent)) {
+            <option [value]="categoryId(parent)">{{ name(parent) }}</option>
+          }
+        </select>
+      </label>
 
-    <label class="form-field">
-      <span class="field-label">Parent Category</span>
-      <select
-        name="parentCategory"
-        [ngModel]="form().parent_category_id"
-        (ngModelChange)="updateField('parent_category_id', $event)"
-        class="form-select"
-      >
-        <option value="">No parent category (Top Level)</option>
-        @for (parent of parentCategories(); track categoryId(parent)) {
-          <option [value]="categoryId(parent)">{{ name(parent) }}</option>
-        }
-      </select>
-    </label>
+      <label class="bbg-field">
+        <span class="bbg-field-label">Display order</span>
+        <input
+          type="number"
+          name="displayOrder"
+          min="0"
+          step="1"
+          [ngModel]="form().display_order"
+          (ngModelChange)="updateField('display_order', $event)"
+        />
+      </label>
+    </div>
 
-    <label class="form-field">
-      <span class="field-label">Display Order</span>
-      <input
-        type="number"
-        name="displayOrder"
-        min="0"
-        step="1"
-        [ngModel]="form().display_order"
-        (ngModelChange)="updateField('display_order', $event)"
-        class="form-input"
-      />
-    </label>
-
-    <label class="form-field">
-      <span class="field-label">Description</span>
+    <label class="bbg-field">
+      <span class="bbg-field-label">Description <span class="bbg-optional">(Optional)</span></span>
       <textarea
         name="description"
         rows="4"
         [ngModel]="form().description"
         (ngModelChange)="updateField('description', $event)"
-        class="form-textarea"
-        placeholder="Describe what items belong in this category…"
+        placeholder="Describe what businesses or products belong in this category…"
       ></textarea>
     </label>
 
     @if (error()) {
-      <p class="module-error" role="alert">{{ error() }}</p>
+      <p class="bbg-drawer-alert error" role="alert">{{ error() }}</p>
     }
 
-    <footer class="drawer-footer">
+    <footer class="bbg-drawer-footer">
       <button
         type="button"
-        class="btn-secondary"
+        class="bbg-btn-secondary"
         (click)="drawerOpen.set(false)"
         [disabled]="busy()"
       >
@@ -272,7 +342,7 @@
       </button>
       <button
         type="submit"
-        class="btn-primary"
+        class="bbg-btn-primary"
         [disabled]="busy() || !form().category_code.trim() || !form().category_name.trim()"
       >
         {{ busy() ? 'Saving…' : editingId() === null ? 'Create Category' : 'Save Changes' }}

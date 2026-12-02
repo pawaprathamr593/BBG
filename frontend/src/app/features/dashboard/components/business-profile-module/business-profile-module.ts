@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../../core/auth/auth.service';
+import { NotificationService } from '../../../../core/notifications';
 import { WorkspaceContextService } from '../../../../core/workspace/workspace-context.service';
 import { WorkspaceModuleApiService } from '../../../../core/workspace/workspace-module-api.service';
 import { WorkspaceDrawer } from '../../../../shared/workspace-drawer/workspace-drawer';
@@ -67,6 +68,8 @@ export class BusinessProfileModule {
   readonly saving = signal(false);
   readonly error = signal('');
   readonly form = signal<ProfileForm>(emptyForm());
+  readonly brokenUrls = signal<Record<string, boolean>>({});
+  readonly lightboxMedia = signal<{ url: string; caption: string } | null>(null);
 
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
@@ -78,6 +81,7 @@ export class BusinessProfileModule {
   }
   private readonly workspace = inject(WorkspaceContextService);
   private readonly api = inject(WorkspaceModuleApiService);
+  private readonly notifications = inject(NotificationService);
 
   readonly groups: ProfileFieldGroup[] = [
     {
@@ -183,16 +187,73 @@ export class BusinessProfileModule {
       });
       if (!this.alive) return;
       this.drawerOpen.set(false);
+      this.notifications.success('Business updated successfully.');
       this.refreshRequested.emit();
     } catch (error) {
-      if (this.alive) this.error.set(this.auth.errorMessage(error));
+      if (this.alive) {
+        const msg = this.auth.errorMessage(error);
+        this.error.set(msg);
+        this.notifications.error(msg);
+      }
     } finally {
       if (this.alive) this.saving.set(false);
     }
   }
 
-  display(value: unknown): string {
-    return value === null || value === undefined || value === '' ? 'Not provided' : String(value);
+  display(value: unknown, key = ''): string {
+    if (value === null || value === undefined || value === '') return 'Not provided';
+    if (key === 'approved_on' && typeof value === 'string') {
+      const parsed = new Date(value.replace(' ', 'T'));
+      if (!Number.isNaN(parsed.getTime())) {
+        return parsed.toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        });
+      }
+    }
+    if (/_status$/i.test(key) && typeof value === 'string') {
+      return value
+        .replace(/_/g, ' ')
+        .toLowerCase()
+        .replace(/\b\w/g, (l) => l.toUpperCase());
+    }
+    return String(value);
+  }
+
+  logoUrl(): string {
+    const val = this.business()['logo_url'];
+    return typeof val === 'string' && val.trim() && !this.brokenUrls()[val.trim()] ? val.trim() : '';
+  }
+
+  coverUrl(): string {
+    const val = this.business()['cover_image_url'];
+    return typeof val === 'string' && val.trim() && !this.brokenUrls()[val.trim()] ? val.trim() : '';
+  }
+
+  markBroken(url: string): void {
+    if (!url) return;
+    this.brokenUrls.update((prev) => ({ ...prev, [url]: true }));
+  }
+
+  initials(): string {
+    const name = String(this.business()['business_name'] ?? 'B').trim();
+    return (
+      name
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((p) => p.charAt(0).toUpperCase())
+        .join('') || 'B'
+    );
+  }
+
+  openLightbox(url: string, caption: string): void {
+    if (!url) return;
+    this.lightboxMedia.set({ url, caption });
+  }
+
+  closeLightbox(): void {
+    this.lightboxMedia.set(null);
   }
 
   status(): string {

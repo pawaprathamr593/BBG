@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../../core/auth/auth.service';
+import { ConfirmationService, NotificationService } from '../../../../core/notifications';
 import { WorkspaceModuleApiService } from '../../../../core/workspace/workspace-module-api.service';
 import { WorkspaceDrawer } from '../../../../shared/workspace-drawer/workspace-drawer';
 import { EmptyStateComponent } from '../../../../shared/components/empty-state/empty-state.component';
@@ -57,6 +58,7 @@ export class PersonalAddressesModule {
   readonly refreshRequested = output<void>();
 
   readonly drawerOpen = signal(false);
+  readonly detailAddress = signal<Address | null>(null);
   readonly editingId = signal<number | null>(null);
   readonly form = signal<AddressForm>(emptyForm());
   readonly busy = signal(false);
@@ -65,6 +67,8 @@ export class PersonalAddressesModule {
 
   private readonly auth = inject(AuthService);
   private readonly api = inject(WorkspaceModuleApiService);
+  private readonly notifications = inject(NotificationService);
+  private readonly confirmation = inject(ConfirmationService);
   private readonly destroyRef = inject(DestroyRef);
   private alive = true;
 
@@ -161,9 +165,14 @@ export class PersonalAddressesModule {
       );
       if (!this.alive) return;
       this.notice.set('Default address updated.');
+      this.notifications.success('Default address updated.');
       this.refreshRequested.emit();
     } catch (error) {
-      if (this.alive) this.error.set(this.auth.errorMessage(error));
+      if (this.alive) {
+        const msg = this.auth.errorMessage(error);
+        this.error.set(msg);
+        this.notifications.error(msg);
+      }
     } finally {
       if (this.alive) this.busy.set(false);
     }
@@ -172,7 +181,14 @@ export class PersonalAddressesModule {
   async remove(address: Address): Promise<void> {
     const id = Number(address['address_id'] ?? address['id'] ?? 0);
     if (!id || !this.canManage() || this.busy()) return;
-    if (!window.confirm('Delete this saved address?')) return;
+    const confirmed = await this.confirmation.confirm({
+      type: 'destructive',
+      title: 'Delete Address',
+      message: `Delete "${this.label(address)}" from your saved addresses?`,
+      consequences: 'This saved address will be removed from your account.',
+      confirmText: 'Delete Address',
+    });
+    if (!confirmed.confirmed) return;
     this.busy.set(true);
     this.error.set('');
     try {
@@ -184,9 +200,14 @@ export class PersonalAddressesModule {
       );
       if (!this.alive) return;
       this.notice.set('Address deleted.');
+      this.notifications.success('Address deleted.');
       this.refreshRequested.emit();
     } catch (error) {
-      if (this.alive) this.error.set(this.auth.errorMessage(error));
+      if (this.alive) {
+        const msg = this.auth.errorMessage(error);
+        this.error.set(msg);
+        this.notifications.error(msg);
+      }
     } finally {
       if (this.alive) this.busy.set(false);
     }
@@ -200,5 +221,14 @@ export class PersonalAddressesModule {
   }
   isDefault(address: Address): boolean {
     return Number(address['is_default'] ?? 0) === 1;
+  }
+  view(address: Address): void {
+    this.detailAddress.set(address);
+  }
+  editFromDetail(): void {
+    const addr = this.detailAddress();
+    if (!addr || !this.canManage()) return;
+    this.detailAddress.set(null);
+    this.edit(addr);
   }
 }

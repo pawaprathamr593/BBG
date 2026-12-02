@@ -1,0 +1,892 @@
+<section class="abm-shell" aria-label="Platform Admin Business Management">
+  @if (notice()) {
+    <div class="abm-banner abm-banner--success" role="status">
+      <span>{{ notice() }}</span>
+      <button type="button" class="abm-banner__close" (click)="notice.set('')" aria-label="Dismiss notice">✕</button>
+    </div>
+  }
+  @if (error()) {
+    <div class="abm-banner abm-banner--error" role="alert">
+      <span>{{ error() }}</span>
+      <button type="button" class="abm-banner__close" (click)="error.set('')" aria-label="Dismiss error">✕</button>
+    </div>
+  }
+
+  <!-- Status filter tabs -->
+  <div class="abm-tabs" role="tablist" aria-label="Filter businesses by lifecycle status">
+    @for (tab of statusTabs(); track tab.value) {
+      <button
+        type="button"
+        role="tab"
+        class="abm-tab"
+        [class.abm-tab--active]="statusFilter() === tab.value"
+        [attr.aria-selected]="statusFilter() === tab.value"
+        (click)="selectStatusTab(tab.value)"
+      >
+        <span>{{ tab.label }}</span>
+        <span class="abm-tab__count">{{ tab.count }}</span>
+      </button>
+    }
+  </div>
+
+  <!-- Search, filters, sort & view switcher -->
+  <div class="abm-toolbar-card">
+    <div class="abm-toolbar">
+      <div class="abm-search-group">
+        <input
+          type="search"
+          class="abm-input abm-input--search"
+          placeholder="Search business name, code, owner, email, phone, or city…"
+          aria-label="Search businesses"
+          [value]="searchFilter()"
+          (input)="searchFilter.set($any($event.target).value)"
+          (keydown.enter)="applyFilters()"
+        />
+        <div class="abm-search-actions">
+          <button type="button" class="abm-btn abm-btn--primary" (click)="applyFilters()" [disabled]="loading()">
+            Search
+          </button>
+          <button
+            type="button"
+            class="abm-btn abm-btn--ghost"
+            (click)="showAdvancedFilters.set(!showAdvancedFilters())"
+            [attr.aria-expanded]="showAdvancedFilters()"
+          >
+            Filters
+            @if (activeFilterCount() > 0) {
+              <span class="abm-filter-pill">{{ activeFilterCount() }}</span>
+            }
+          </button>
+          @if (searchFilter() || activeFilterCount() > 0 || statusFilter() !== 'ALL') {
+            <button type="button" class="abm-btn abm-btn--ghost" (click)="resetFilters()">Reset</button>
+          }
+        </div>
+      </div>
+
+      <div class="abm-toolbar-right">
+        <div class="abm-sort-group">
+          <label class="abm-sr-only" for="abm-sort-select">Sort businesses by</label>
+          <select
+            id="abm-sort-select"
+            class="abm-select"
+            [value]="sortBy()"
+            (change)="onSortByChange($any($event.target).value)"
+          >
+            <option value="created_on">Registration date</option>
+            <option value="updated_on">Last updated</option>
+            <option value="approved_on">Approval date</option>
+            <option value="business_name">Business name</option>
+            <option value="approval_status">Approval status</option>
+            <option value="tenant_status">Operational status</option>
+          </select>
+          <button
+            type="button"
+            class="abm-btn abm-btn--icon"
+            (click)="toggleSortDirection()"
+            [attr.aria-label]="sortDir() === 'ASC' ? 'Sort ascending' : 'Sort descending'"
+            [title]="sortDir() === 'ASC' ? 'Ascending' : 'Descending'"
+          >
+            {{ sortDir() === 'ASC' ? '↑' : '↓' }}
+          </button>
+        </div>
+
+        <div class="abm-view-toggle" role="group" aria-label="Switch layout view">
+          <button
+            type="button"
+            class="abm-view-btn"
+            [class.abm-view-btn--active]="viewMode() === 'table'"
+            [attr.aria-pressed]="viewMode() === 'table'"
+            (click)="setViewMode('table')"
+          >
+            Table
+          </button>
+          <button
+            type="button"
+            class="abm-view-btn"
+            [class.abm-view-btn--active]="viewMode() === 'grid'"
+            [attr.aria-pressed]="viewMode() === 'grid'"
+            (click)="setViewMode('grid')"
+          >
+            Cards
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Advanced filters -->
+    @if (showAdvancedFilters()) {
+      <div class="abm-advanced-filters">
+        <div class="abm-filter-field">
+          <label for="abm-category">Category</label>
+          <select
+            id="abm-category"
+            class="abm-select"
+            [value]="categoryFilter()"
+            (change)="categoryFilter.set(+$any($event.target).value)"
+          >
+            <option [value]="0">All categories</option>
+            @for (cat of categories(); track cat.id) {
+              <option [value]="cat.id">{{ cat.category_name }}</option>
+            }
+          </select>
+        </div>
+        <div class="abm-filter-field">
+          <label for="abm-reg-from">Registered from</label>
+          <input
+            id="abm-reg-from"
+            type="date"
+            class="abm-input"
+            [value]="registeredFrom()"
+            (input)="registeredFrom.set($any($event.target).value)"
+          />
+        </div>
+        <div class="abm-filter-field">
+          <label for="abm-reg-to">Registered to</label>
+          <input
+            id="abm-reg-to"
+            type="date"
+            class="abm-input"
+            [value]="registeredTo()"
+            (input)="registeredTo.set($any($event.target).value)"
+          />
+        </div>
+        <div class="abm-filter-field">
+          <label for="abm-status-from">Status / approval from</label>
+          <input
+            id="abm-status-from"
+            type="date"
+            class="abm-input"
+            [value]="statusFrom()"
+            (input)="statusFrom.set($any($event.target).value)"
+          />
+        </div>
+        <div class="abm-filter-field">
+          <label for="abm-status-to">Status / approval to</label>
+          <input
+            id="abm-status-to"
+            type="date"
+            class="abm-input"
+            [value]="statusTo()"
+            (input)="statusTo.set($any($event.target).value)"
+          />
+        </div>
+        <div class="abm-filter-actions">
+          <button type="button" class="abm-btn abm-btn--primary" (click)="applyFilters()">Apply filters</button>
+        </div>
+      </div>
+    }
+  </div>
+
+  <!-- Results -->
+  @if (loading() && !items().length) {
+    <div class="abm-loading" role="status">Loading businesses…</div>
+  } @else if (!items().length) {
+    <app-empty-state
+      title="No businesses match these filters"
+      description="Try adjusting your search query, date range, or lifecycle status filter."
+    />
+  } @else {
+    @if (viewMode() === 'table') {
+      <!-- TABLE VIEW -->
+      <div class="abm-table-wrap">
+        <table class="abm-table">
+          <thead>
+            <tr>
+              <th>
+                <button type="button" class="abm-th-sort" (click)="toggleSort('business_name')">
+                  Business
+                  @if (sortBy() === 'business_name') {
+                    <span>{{ sortDir() === 'ASC' ? '↑' : '↓' }}</span>
+                  }
+                </button>
+              </th>
+              <th>Business Code</th>
+              <th>Owner &amp; Contact</th>
+              <th>Category</th>
+              <th>
+                <button type="button" class="abm-th-sort" (click)="toggleSort('approval_status')">
+                  Approval
+                  @if (sortBy() === 'approval_status') {
+                    <span>{{ sortDir() === 'ASC' ? '↑' : '↓' }}</span>
+                  }
+                </button>
+              </th>
+              <th>
+                <button type="button" class="abm-th-sort" (click)="toggleSort('tenant_status')">
+                  Operational
+                  @if (sortBy() === 'tenant_status') {
+                    <span>{{ sortDir() === 'ASC' ? '↑' : '↓' }}</span>
+                  }
+                </button>
+              </th>
+              <th>
+                <button type="button" class="abm-th-sort" (click)="toggleSort('created_on')">
+                  Registered
+                  @if (sortBy() === 'created_on') {
+                    <span>{{ sortDir() === 'ASC' ? '↑' : '↓' }}</span>
+                  }
+                </button>
+              </th>
+              <th>
+                <button type="button" class="abm-th-sort" (click)="toggleSort('updated_on')">
+                  Last Updated
+                  @if (sortBy() === 'updated_on') {
+                    <span>{{ sortDir() === 'ASC' ? '↑' : '↓' }}</span>
+                  }
+                </button>
+              </th>
+              <th class="abm-col-actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of items(); track item.business_id) {
+              <tr>
+                <td>
+                  <div class="abm-biz-cell">
+                    <div class="abm-avatar" aria-hidden="true">
+                      @if (item.logo_url && !isImageBroken(item.logo_url)) {
+                        <img
+                          [src]="item.logo_url"
+                          [alt]="item.business_name + ' logo'"
+                          (error)="markBrokenImage(item.logo_url)"
+                        />
+                      } @else {
+                        <span>{{ initialsOf(item.business_name) }}</span>
+                      }
+                    </div>
+                    <div class="abm-biz-meta">
+                      <button type="button" class="abm-biz-link" (click)="openDetailDrawer(item)">
+                        {{ item.business_name }}
+                      </button>
+                      <span class="abm-subtext">
+                        @if (item.business_slug) {
+                          &#64;{{ item.business_slug }}
+                        } @else {
+                          {{ formatLocation(item) }}
+                        }
+                      </span>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  @if (item.tenant_code) {
+                    <span class="abm-code-pill">{{ item.tenant_code }}</span>
+                  } @else {
+                    <span class="abm-subtext">—</span>
+                  }
+                </td>
+                <td>
+                  <div class="abm-stack-cell">
+                    <strong>{{ item.owner_name || '—' }}</strong>
+                    <span class="abm-subtext">{{ item.business_email || item.owner_email || '—' }}</span>
+                    @if (item.business_phone || item.owner_mobile) {
+                      <span class="abm-subtext">{{ item.business_phone || item.owner_mobile }}</span>
+                    }
+                  </div>
+                </td>
+                <td>{{ item.category_name || 'Uncategorized' }}</td>
+                <td>
+                  <app-status-badge [status]="item.approval_status" size="sm" />
+                </td>
+                <td>
+                  <app-status-badge [status]="item.tenant_status" size="sm" />
+                </td>
+                <td>{{ formatDate(item.created_on) }}</td>
+                <td>{{ formatDate(item.updated_on) }}</td>
+                <td class="abm-col-actions">
+                  <div class="abm-row-actions">
+                    <button type="button" class="abm-btn abm-btn--sm abm-btn--ghost" (click)="openDetailDrawer(item)">
+                      View
+                    </button>
+                    @if (canApproveItem(item)) {
+                      <button
+                        type="button"
+                        class="abm-btn abm-btn--sm abm-btn--success"
+                        (click)="openActionDrawer('approve', item)"
+                      >
+                        Approve
+                      </button>
+                    }
+                    @if (canRejectItem(item)) {
+                      <button
+                        type="button"
+                        class="abm-btn abm-btn--sm abm-btn--danger-outline"
+                        (click)="openActionDrawer('reject', item)"
+                      >
+                        Reject
+                      </button>
+                    }
+                    @if (canReopenItem(item)) {
+                      <button
+                        type="button"
+                        class="abm-btn abm-btn--sm abm-btn--ghost"
+                        (click)="openActionDrawer('reopen', item)"
+                      >
+                        Reopen
+                      </button>
+                    }
+                    @if (canTerminateItem(item)) {
+                      <button
+                        type="button"
+                        class="abm-btn abm-btn--sm abm-btn--danger"
+                        (click)="openActionDrawer('terminate', item)"
+                      >
+                        Terminate
+                      </button>
+                    }
+                    @if (canReactivateItem(item)) {
+                      <button
+                        type="button"
+                        class="abm-btn abm-btn--sm abm-btn--success"
+                        (click)="openActionDrawer('reactivate', item)"
+                      >
+                        Reactivate
+                      </button>
+                    }
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <!-- CARD VIEW -->
+      <div class="abm-card-grid">
+        @for (item of items(); track item.business_id) {
+          <article class="abm-card">
+            <div class="abm-card__head">
+              <div class="abm-avatar abm-avatar--lg" aria-hidden="true">
+                @if (item.logo_url && !isImageBroken(item.logo_url)) {
+                  <img
+                    [src]="item.logo_url"
+                    [alt]="item.business_name + ' logo'"
+                    (error)="markBrokenImage(item.logo_url)"
+                  />
+                } @else {
+                  <span>{{ initialsOf(item.business_name) }}</span>
+                }
+              </div>
+              <div class="abm-card__title-wrap">
+                <button type="button" class="abm-biz-link abm-card__title" (click)="openDetailDrawer(item)">
+                  {{ item.business_name }}
+                </button>
+                <div class="abm-card__sub">
+                  @if (item.tenant_code) {
+                    <span class="abm-code-pill">{{ item.tenant_code }}</span>
+                  }
+                  @if (item.category_name) {
+                    <span class="abm-subtext">{{ item.category_name }}</span>
+                  }
+                </div>
+              </div>
+            </div>
+
+            <div class="abm-card__badges">
+              <div class="abm-badge-pair">
+                <span class="abm-badge-label">Approval</span>
+                <app-status-badge [status]="item.approval_status" size="sm" />
+              </div>
+              <div class="abm-badge-pair">
+                <span class="abm-badge-label">Operational</span>
+                <app-status-badge [status]="item.tenant_status" size="sm" />
+              </div>
+            </div>
+
+            <dl class="abm-card__meta">
+              <div>
+                <dt>Owner</dt>
+                <dd>{{ item.owner_name || '—' }}</dd>
+              </div>
+              <div>
+                <dt>Contact</dt>
+                <dd>{{ item.business_email || item.owner_email || item.business_phone || '—' }}</dd>
+              </div>
+              <div>
+                <dt>Location</dt>
+                <dd>{{ formatLocation(item) }}</dd>
+              </div>
+              <div>
+                <dt>Registered</dt>
+                <dd>{{ formatDate(item.created_on) }}</dd>
+              </div>
+            </dl>
+
+            <div class="abm-card__actions">
+              <button type="button" class="abm-btn abm-btn--sm abm-btn--ghost" (click)="openDetailDrawer(item)">
+                View Details
+              </button>
+              @if (canApproveItem(item)) {
+                <button
+                  type="button"
+                  class="abm-btn abm-btn--sm abm-btn--success"
+                  (click)="openActionDrawer('approve', item)"
+                >
+                  Approve
+                </button>
+              }
+              @if (canRejectItem(item)) {
+                <button
+                  type="button"
+                  class="abm-btn abm-btn--sm abm-btn--danger-outline"
+                  (click)="openActionDrawer('reject', item)"
+                >
+                  Reject
+                </button>
+              }
+              @if (canReopenItem(item)) {
+                <button
+                  type="button"
+                  class="abm-btn abm-btn--sm abm-btn--ghost"
+                  (click)="openActionDrawer('reopen', item)"
+                >
+                  Reopen
+                </button>
+              }
+              @if (canTerminateItem(item)) {
+                <button
+                  type="button"
+                  class="abm-btn abm-btn--sm abm-btn--danger"
+                  (click)="openActionDrawer('terminate', item)"
+                >
+                  Terminate Business
+                </button>
+              }
+              @if (canReactivateItem(item)) {
+                <button
+                  type="button"
+                  class="abm-btn abm-btn--sm abm-btn--success"
+                  (click)="openActionDrawer('reactivate', item)"
+                >
+                  Reactivate Business
+                </button>
+              }
+            </div>
+          </article>
+        }
+      </div>
+    }
+
+    <app-pagination
+      [currentPage]="currentPage()"
+      [pageSize]="pageSize()"
+      [totalItems]="totalItems()"
+      (pageChange)="onPageChange($event)"
+      (pageSizeChange)="onPageSizeChange($event)"
+    />
+  }
+</section>
+
+<!-- BUSINESS DETAILS DRAWER -->
+<app-workspace-drawer
+  [open]="detailDrawerOpen()"
+  [title]="detail()?.business_name || 'Business Details'"
+  description="Complete business profile, lifecycle status, subscription overview, and governance history."
+  eyebrow="BUSINESS MANAGEMENT"
+  width="wide"
+  [status]="detail()?.tenant_status || detail()?.approval_status || ''"
+  (closed)="closeDetailDrawer()"
+>
+  @if (detailLoading()) {
+    <div class="abm-loading" role="status">Loading business details…</div>
+  } @else if (detailError()) {
+    <div class="abm-banner abm-banner--error" role="alert">{{ detailError() }}</div>
+  } @else if (detail(); as d) {
+    <div class="bbg-detail-stack">
+      <!-- Hero: Cover banner + Logo + Badges -->
+      <div class="bbg-detail-hero">
+        @if (d.cover_image_url && !isImageBroken(d.cover_image_url)) {
+          <div class="bbg-detail-cover">
+            <img
+              [src]="d.cover_image_url"
+              [alt]="d.business_name + ' cover banner'"
+              (error)="markBrokenImage(d.cover_image_url)"
+              (click)="openLightbox(d.cover_image_url, d.business_name + ' cover banner')"
+            />
+          </div>
+        }
+        <div class="bbg-detail-hero-body">
+          <div class="bbg-detail-avatar">
+            @if (d.logo_url && !isImageBroken(d.logo_url)) {
+              <img
+                [src]="d.logo_url"
+                [alt]="d.business_name + ' logo'"
+                (error)="markBrokenImage(d.logo_url)"
+                (click)="openLightbox(d.logo_url, d.business_name + ' logo')"
+              />
+            } @else {
+              <span>{{ initialsOf(d.business_name) }}</span>
+            }
+          </div>
+          <div class="bbg-detail-hero-meta">
+            <h3>{{ d.business_name }}</h3>
+            <p class="bbg-detail-subtitle">
+              @if (d.tenant_code) {
+                <span class="abm-code-pill">{{ d.tenant_code }}</span>
+              }
+              @if (d.business_slug) {
+                <span>&#64;{{ d.business_slug }}</span>
+              }
+              @if (d.category_name) {
+                <span>· {{ d.category_name }}</span>
+              }
+            </p>
+            <div class="abm-detail-badges">
+              <div class="abm-badge-pair">
+                <span class="abm-badge-label">Approval</span>
+                <app-status-badge [status]="d.approval_status" size="sm" />
+              </div>
+              <div class="abm-badge-pair">
+                <span class="abm-badge-label">Operational</span>
+                <app-status-badge [status]="d.tenant_status" size="sm" />
+              </div>
+              @if (d.publication_status) {
+                <div class="abm-badge-pair">
+                  <span class="abm-badge-label">Storefront</span>
+                  <app-status-badge [status]="d.publication_status" size="sm" />
+                </div>
+              }
+            </div>
+          </div>
+        </div>
+      </div>
+
+      @if (d.rejection_reason && d.approval_status === 'REJECTED') {
+        <div class="abm-banner abm-banner--error">
+          <strong>Rejection Reason:</strong> {{ d.rejection_reason }}
+        </div>
+      }
+
+      <!-- Business Information -->
+      <section class="bbg-detail-section">
+        <h4>Business Information</h4>
+        <div class="bbg-detail-grid">
+          <div class="bbg-detail-item">
+            <span>Business Name</span>
+            <strong>{{ d.business_name }}</strong>
+          </div>
+          <div class="bbg-detail-item">
+            <span>Business Code</span>
+            <strong>{{ d.tenant_code || '—' }}</strong>
+          </div>
+          <div class="bbg-detail-item">
+            <span>Category</span>
+            <strong>{{ d.category_name || 'Uncategorized' }}</strong>
+          </div>
+          <div class="bbg-detail-item">
+            <span>Business Type</span>
+            <strong>{{ d.tenant_type || '—' }}</strong>
+          </div>
+          <div class="bbg-detail-item bbg-detail-item--full">
+            <span>Description</span>
+            <strong>{{ d.business_description || 'No description provided.' }}</strong>
+          </div>
+        </div>
+      </section>
+
+      <!-- Owner Information -->
+      <section class="bbg-detail-section">
+        <h4>Owner Information</h4>
+        <div class="bbg-detail-grid">
+          <div class="bbg-detail-item">
+            <span>Owner Name</span>
+            <strong>{{ d.owner_name || '—' }}</strong>
+          </div>
+          <div class="bbg-detail-item">
+            <span>Owner Email</span>
+            <strong>{{ d.owner_email || '—' }}</strong>
+          </div>
+          <div class="bbg-detail-item">
+            <span>Owner Mobile</span>
+            <strong>{{ d.owner_mobile || '—' }}</strong>
+          </div>
+        </div>
+      </section>
+
+      <!-- Contact Information -->
+      <section class="bbg-detail-section">
+        <h4>Contact Information</h4>
+        <div class="bbg-detail-grid">
+          <div class="bbg-detail-item">
+            <span>Business Email</span>
+            <strong>{{ d.business_email || '—' }}</strong>
+          </div>
+          <div class="bbg-detail-item">
+            <span>Business Phone</span>
+            <strong>{{ d.business_phone || '—' }}</strong>
+          </div>
+          <div class="bbg-detail-item">
+            <span>WhatsApp Number</span>
+            <strong>{{ d.whatsapp_number || '—' }}</strong>
+          </div>
+        </div>
+      </section>
+
+      <!-- Address -->
+      <section class="bbg-detail-section">
+        <h4>Address</h4>
+        <div class="bbg-detail-grid">
+          <div class="bbg-detail-item bbg-detail-item--full">
+            <span>Registered Address</span>
+            <strong>{{ formatAddress(d) }}</strong>
+          </div>
+          <div class="bbg-detail-item">
+            <span>City</span>
+            <strong>{{ d.city || '—' }}</strong>
+          </div>
+          <div class="bbg-detail-item">
+            <span>State</span>
+            <strong>{{ d.state || '—' }}</strong>
+          </div>
+          <div class="bbg-detail-item">
+            <span>Postal Code</span>
+            <strong>{{ d.postal_code || '—' }}</strong>
+          </div>
+          <div class="bbg-detail-item">
+            <span>Country</span>
+            <strong>{{ d.country_code || '—' }}</strong>
+          </div>
+        </div>
+      </section>
+
+      <!-- Approval & Operational Status -->
+      <section class="bbg-detail-section">
+        <h4>Approval &amp; Operational Lifecycle</h4>
+        <div class="bbg-detail-grid">
+          <div class="bbg-detail-item">
+            <span>Approval Status</span>
+            <strong>{{ d.approval_status }}</strong>
+          </div>
+          <div class="bbg-detail-item">
+            <span>Operational Status</span>
+            <strong>{{ d.tenant_status }}</strong>
+          </div>
+          <div class="bbg-detail-item">
+            <span>Approved By</span>
+            <strong>{{ d.approved_by_name || '—' }}</strong>
+          </div>
+          <div class="bbg-detail-item">
+            <span>Approved On</span>
+            <strong>{{ formatDateTime(d.approved_on) }}</strong>
+          </div>
+          <div class="bbg-detail-item">
+            <span>Registered On</span>
+            <strong>{{ formatDateTime(d.created_on) }}</strong>
+          </div>
+          <div class="bbg-detail-item">
+            <span>Last Updated</span>
+            <strong>{{ formatDateTime(d.tenant_updated_on || d.updated_on) }}</strong>
+          </div>
+        </div>
+      </section>
+
+      <!-- Subscription Summary -->
+      @if (d.subscription_summary; as sub) {
+        <section class="bbg-detail-section">
+          <h4>Subscription Summary</h4>
+          <div class="bbg-detail-grid">
+            <div class="bbg-detail-item">
+              <span>Plan</span>
+              <strong>{{ sub.plan_name || '—' }}</strong>
+            </div>
+            <div class="bbg-detail-item">
+              <span>Status</span>
+              <app-status-badge [status]="sub.subscription_status" size="sm" />
+            </div>
+            <div class="bbg-detail-item">
+              <span>Billing Cycle</span>
+              <strong>{{ sub.billing_cycle || '—' }}</strong>
+            </div>
+            <div class="bbg-detail-item">
+              <span>Amount</span>
+              <strong>{{ formatCurrency(sub.amount, sub.currency) }}</strong>
+            </div>
+            @if (sub.bcn) {
+              <div class="bbg-detail-item">
+                <span>Contribution Number</span>
+                <app-bcn-badge [bcn]="sub.bcn" />
+              </div>
+            }
+            <div class="bbg-detail-item">
+              <span>Validity</span>
+              <strong>{{ formatDate(sub.starts_on) }} – {{ formatDate(sub.ends_on) }}</strong>
+            </div>
+          </div>
+        </section>
+      }
+
+      <!-- Audit / Status History -->
+      <section class="bbg-detail-section">
+        <h4>Governance &amp; Status History</h4>
+        @if (d.audit_history && d.audit_history.length > 0) {
+          <ol class="abm-audit-list">
+            @for (entry of d.audit_history; track $index) {
+              <li class="abm-audit-item">
+                <div class="abm-audit-item__top">
+                  <strong>{{ formatAuditAction(entry) }}</strong>
+                  <span class="abm-subtext">{{ formatDateTime(entry.occurred_on) }}</span>
+                </div>
+                <p class="abm-subtext">
+                  By {{ entry.actor_name || 'Platform Admin' }}
+                  @if (entry.previous_tenant_status && entry.new_tenant_status && entry.previous_tenant_status !== entry.new_tenant_status) {
+                    · Operational: {{ entry.previous_tenant_status }} → {{ entry.new_tenant_status }}
+                  }
+                  @if (entry.previous_approval_status && entry.new_approval_status && entry.previous_approval_status !== entry.new_approval_status) {
+                    · Approval: {{ entry.previous_approval_status }} → {{ entry.new_approval_status }}
+                  }
+                </p>
+                @if (entry.reason) {
+                  <p class="abm-audit-reason">Reason: {{ entry.reason }}</p>
+                }
+              </li>
+            }
+          </ol>
+        } @else {
+          <p class="abm-subtext">No administrative status changes have been recorded yet.</p>
+        }
+      </section>
+    </div>
+  }
+
+  <div workspace-drawer-footer class="abm-drawer-footer">
+    @if (detail(); as d) {
+      @if (canApproveItem(d)) {
+        <button type="button" class="abm-btn abm-btn--success" (click)="openActionDrawer('approve', d)">
+          Approve Business
+        </button>
+      }
+      @if (canRejectItem(d)) {
+        <button type="button" class="abm-btn abm-btn--danger-outline" (click)="openActionDrawer('reject', d)">
+          Reject Application
+        </button>
+      }
+      @if (canReopenItem(d)) {
+        <button type="button" class="abm-btn abm-btn--ghost" (click)="openActionDrawer('reopen', d)">
+          Reopen Review
+        </button>
+      }
+      @if (canTerminateItem(d)) {
+        <button type="button" class="abm-btn abm-btn--danger" (click)="openActionDrawer('terminate', d)">
+          Terminate Business
+        </button>
+      }
+      @if (canReactivateItem(d)) {
+        <button type="button" class="abm-btn abm-btn--success" (click)="openActionDrawer('reactivate', d)">
+          Reactivate Business
+        </button>
+      }
+    }
+    <button type="button" class="abm-btn abm-btn--ghost" (click)="closeDetailDrawer()">Close</button>
+  </div>
+</app-workspace-drawer>
+
+<!-- ACTION CONFIRMATION DRAWER -->
+<app-workspace-drawer
+  [open]="actionDrawerOpen()"
+  [title]="actionDrawerTitle()"
+  [description]="actionDrawerDescription()"
+  eyebrow="GOVERNANCE ACTION"
+  width="standard"
+  (closed)="closeActionDrawer()"
+>
+  @if (actionTarget(); as target) {
+    <div class="abm-confirm-body">
+      <div class="abm-confirm-context">
+        <div class="abm-avatar" aria-hidden="true">
+          @if (target.logo_url && !isImageBroken(target.logo_url)) {
+            <img [src]="target.logo_url" [alt]="target.business_name + ' logo'" (error)="markBrokenImage(target.logo_url)" />
+          } @else {
+            <span>{{ initialsOf(target.business_name) }}</span>
+          }
+        </div>
+        <div>
+          <strong>{{ target.business_name }}</strong>
+          <p class="abm-subtext">
+            @if (target.tenant_code) {
+              {{ target.tenant_code }} ·
+            }
+            {{ target.owner_name || target.business_email || 'Registered business' }}
+          </p>
+        </div>
+      </div>
+
+      @if (actionType() === 'terminate') {
+        <div class="abm-banner abm-banner--warn">
+          This business will immediately lose storefront visibility and workspace access. Its business profile,
+          team memberships, orders, and subscription records will remain preserved for audit and reactivation.
+        </div>
+      }
+
+      @if (actionError()) {
+        <div class="abm-banner abm-banner--error" role="alert">{{ actionError() }}</div>
+      }
+
+      <div class="bbg-drawer-field">
+        <label for="abm-action-reason">
+          @if (actionType() === 'terminate') {
+            Termination Reason <span aria-hidden="true">*</span>
+          } @else if (actionType() === 'reject') {
+            Rejection Reason <span aria-hidden="true">*</span>
+          } @else {
+            Governance Note (Optional)
+          }
+        </label>
+        <textarea
+          id="abm-action-reason"
+          rows="4"
+          maxlength="500"
+          [placeholder]="
+            actionType() === 'terminate'
+              ? 'Explain why this business is being terminated (required for audit trail)…'
+              : actionType() === 'reject'
+                ? 'Explain what the business owner should fix before resubmitting…'
+                : 'Add an optional note for the audit log…'
+          "
+          [value]="actionReason()"
+          (input)="actionReason.set($any($event.target).value); actionError.set('')"
+        ></textarea>
+      </div>
+    </div>
+  }
+
+  <div workspace-drawer-footer class="abm-drawer-footer">
+    <button
+      type="button"
+      class="abm-btn abm-btn--ghost"
+      (click)="closeActionDrawer()"
+      [disabled]="submittingAction()"
+    >
+      Cancel
+    </button>
+    <button
+      type="button"
+      class="abm-btn"
+      [class.abm-btn--danger]="actionType() === 'terminate' || actionType() === 'reject'"
+      [class.abm-btn--success]="actionType() === 'approve' || actionType() === 'reactivate'"
+      [class.abm-btn--primary]="actionType() === 'reopen'"
+      [disabled]="submittingAction() || (actionRequiresReason() && !actionReason().trim())"
+      (click)="confirmAction()"
+    >
+      @if (submittingAction()) {
+        Processing…
+      } @else {
+        {{ actionDrawerTitle() }}
+      }
+    </button>
+  </div>
+</app-workspace-drawer>
+
+<!-- IMAGE LIGHTBOX -->
+@if (lightboxUrl(); as url) {
+  <div class="bbg-lightbox-backdrop" role="dialog" aria-modal="true" [attr.aria-label]="lightboxTitle()" (click)="closeLightbox()">
+    <div class="bbg-lightbox-dialog" (click)="$event.stopPropagation()">
+      <div class="bbg-lightbox-header">
+        <strong>{{ lightboxTitle() }}</strong>
+        <button type="button" class="abm-btn abm-btn--sm abm-btn--ghost" (click)="closeLightbox()">Close</button>
+      </div>
+      <div class="bbg-lightbox-body">
+        <img [src]="url" [alt]="lightboxTitle()" />
+      </div>
+    </div>
+  </div>
+}

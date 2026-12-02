@@ -1,38 +1,39 @@
-<div class="promotion-composer-form">
-  <label
-    >Post title
+<div class="bbg-drawer-form">
+  <label class="bbg-field">
+    <span class="bbg-field-label">Post title <span class="bbg-optional">(Optional)</span></span>
     <input
       type="text"
       maxlength="180"
       [value]="title()"
       (input)="titleInput.emit($event)"
-      placeholder="e.g. Festive season offer"
+      placeholder="e.g. Festive Season Special Offer"
     />
   </label>
-  <label
-    >Post content
+
+  <label class="bbg-field">
+    <span class="bbg-field-label">Post content <span class="bbg-required">*</span></span>
     <textarea
       rows="5"
       maxlength="10000"
       [value]="content()"
       (input)="contentInput.emit($event)"
-      placeholder="Tell customers about your offer…"
+      placeholder="Tell customers about your offer, launch, or announcement…"
       required
     ></textarea>
   </label>
-  <label
-    >Valid until
+
+  <label class="bbg-field">
+    <span class="bbg-field-label">Valid until <span class="bbg-optional">(Optional)</span></span>
     <input type="datetime-local" [value]="validUntil()" (input)="validUntilInput.emit($event)" />
-    <small>Optional. Leave blank for no expiry date.</small>
+    <small class="bbg-field-hint">Leave blank if this post does not expire on a fixed date.</small>
   </label>
+
   <div class="post-upload-zone">
-    <div
-      class="post-file-picker"
+    <label
+      class="bbg-upload-dropzone"
       (dragover)="dragOver.emit($event)"
       (drop)="filesDropped.emit($event)"
     >
-      <span>＋</span><strong>Add media files</strong>
-      <small>Images, videos, audio and PDF · multiple selection · max 100 MB per file</small>
       <input
         type="file"
         aria-label="Add promotion media files"
@@ -41,32 +42,55 @@
         (change)="filesSelected.emit($event)"
         [disabled]="busy()"
       />
-    </div>
+      <span class="upload-icon" aria-hidden="true">＋</span>
+      <strong>Choose or drop media files</strong>
+      <small>Images, videos, audio, and PDF · Multiple selection · Max 100 MB per file</small>
+    </label>
 
     @if (existingMedia().length) {
       <div class="existing-media-header">
         <strong>Attached media ({{ existingMedia().length }})</strong>
       </div>
       <div class="post-file-list">
-        @for (media of existingMedia(); track media.id) {
+        @for (media of existingMedia(); track media['id'] ?? $index) {
           <div class="media-card">
-            @if (media.url && (media.media_type === 'IMAGE' || isImage(media.file_path))) {
-              <img class="post-file-preview" [src]="media.url" [alt]="media.file_path || 'Media'" />
-            } @else if (media.url && (media.media_type === 'VIDEO' || isVideo(media.file_path))) {
-              <video class="post-file-preview" controls [src]="media.url"></video>
-            } @else if (media.url && (media.media_type === 'AUDIO' || isAudio(media.file_path))) {
-              <audio class="post-file-audio" controls [src]="media.url"></audio>
-            } @else if (media.url) {
-              <a class="post-file-kind" [href]="media.url" target="_blank" rel="noopener">{{ media.media_type || 'DOC' }}</a>
+            @if (
+              media['url'] &&
+              !isBroken(media['url']) &&
+              (media['media_type'] === 'IMAGE' || isImage(asStr(media['file_path'])))
+            ) {
+              <img
+                class="post-file-preview"
+                [src]="asStr(media['url'])"
+                [alt]="getFileName(media['file_path'])"
+                (error)="markBroken(media['url'])"
+              />
+            } @else if (media['url'] && (media['media_type'] === 'VIDEO' || isVideo(asStr(media['file_path'])))) {
+              <video class="post-file-preview" controls [src]="asStr(media['url'])"></video>
+            } @else if (media['url'] && (media['media_type'] === 'AUDIO' || isAudio(asStr(media['file_path'])))) {
+              <audio class="post-file-audio" controls [src]="asStr(media['url'])"></audio>
+            } @else if (media['url']) {
+              <a
+                class="post-file-kind"
+                [href]="asStr(media['url'])"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {{ asStr(media['media_type'] || 'DOC') }}
+              </a>
             } @else {
-              <span class="post-file-kind">{{ media.media_type || 'DOC' }}</span>
+              <span class="post-file-kind">{{ asStr(media['media_type'] || 'DOC') }}</span>
             }
             <div class="media-info">
-              <strong>{{ getFileName(media.file_path) }}</strong>
-              <small>{{ media.display_order === 0 || media.is_primary ? 'Primary media' : (media.media_type || 'Media') }}</small>
+              <strong>{{ getFileName(media['file_path']) }}</strong>
+              <small>{{
+                media['display_order'] === 0 || media['is_primary']
+                  ? 'Primary media'
+                  : asStr(media['media_type'] || 'Media')
+              }}</small>
             </div>
             <div class="media-card-actions">
-              @if (media.display_order === 0 || media.is_primary) {
+              @if (media['display_order'] === 0 || media['is_primary']) {
                 <span class="media-primary-badge">★ Primary</span>
               } @else {
                 <button
@@ -93,7 +117,7 @@
     }
 
     @if (files().length) {
-      <div class="existing-media-header" style="margin-top: 1rem;">
+      <div class="existing-media-header">
         <strong>Ready to upload ({{ files().length }})</strong>
       </div>
       <div class="post-file-list">
@@ -143,23 +167,26 @@
       </div>
     }
   </div>
+
   @if (error()) {
-    <p class="composer-error" role="alert">{{ error() }}</p>
+    <p class="bbg-drawer-alert error" role="alert">{{ error() }}</p>
   }
+
   @if (busy()) {
     <div class="composer-progress" role="status">
-      <progress [value]="progress()" max="100"></progress
-      ><span>Uploading attachments… {{ progress() }}%</span>
+      <progress [value]="progress()" max="100"></progress>
+      <span>Uploading attachments… {{ progress() }}%</span>
     </div>
   }
-  <footer>
-    <button type="button" class="cancel-button" (click)="cancel.emit()" [disabled]="busy()">
+
+  <footer class="bbg-drawer-footer">
+    <button type="button" class="bbg-btn-secondary" (click)="cancel.emit()" [disabled]="busy()">
       Cancel
     </button>
     @if (canSubmit()) {
       <button
         type="button"
-        class="submit-button"
+        class="bbg-btn-primary"
         (click)="submit.emit()"
         [disabled]="busy() || !content().trim()"
       >
@@ -167,10 +194,10 @@
           busy()
             ? 'Saving…'
             : files().length
-              ? 'Save post & upload media'
+              ? 'Save Post & Upload Media'
               : isEditing()
-                ? 'Save changes'
-                : 'Create draft'
+                ? 'Save Changes'
+                : 'Create Draft'
         }}
       </button>
     }

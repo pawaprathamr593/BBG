@@ -1,18 +1,20 @@
-<main class="subscription-page">
+<div class="subscription-page" [class.is-embedded]="embedded()">
   <div class="subscription-container">
-    <div class="top-nav-row">
-      <a class="back-link" routerLink="/workspace">← Back to your businesses</a>
-      <span class="context-tag">BBG Enterprise Subscriptions</span>
-    </div>
+    @if (!embedded()) {
+      <div class="top-nav-row">
+        <a class="back-link" routerLink="/dashboard/businesses">← Back to your businesses</a>
+        <span class="context-tag">BBG Enterprise Subscriptions</span>
+      </div>
 
-    <header class="page-header-block">
-      <p class="eyebrow">BUSINESS WORKSPACE</p>
-      <h1>Subscriptions &amp; Billing</h1>
-      <p class="intro">
-        Manage your active subscription plan, review BCN allocation, request tier upgrades, or renew
-        your business registration.
-      </p>
-    </header>
+      <header class="page-header-block">
+        <p class="eyebrow">BUSINESS WORKSPACE</p>
+        <h1>Subscriptions &amp; Billing</h1>
+        <p class="intro">
+          Manage your active subscription plan, review BCN allocation, explore or upgrade plans, and
+          track renewal or verification requests.
+        </p>
+      </header>
+    }
 
     @if (error()) {
       <div class="notice error" role="alert">
@@ -21,7 +23,7 @@
       </div>
     }
     @if (notice()) {
-      <div class="notice success" role="status">
+      <div class="notice success" role="status" aria-live="polite">
         <span aria-hidden="true">✓</span>
         <span>{{ notice() }}</span>
       </div>
@@ -33,77 +35,159 @@
         <p>Loading subscription details…</p>
       </div>
     } @else if (step() === 'overview') {
-      <!-- PENDING REQUEST BANNER / CARD -->
+      <!-- SUBMISSION CONFIRMATION SUMMARY -->
+      @if (lastSubmittedSummary(); as submitted) {
+        <section class="submitted-summary-banner" role="status" aria-live="polite">
+          <div class="submitted-summary-head">
+            <div>
+              <span class="status-pill pending">● PENDING ADMIN REVIEW</span>
+              <h3>{{ submitted.plan_name }} Request Submitted</h3>
+            </div>
+            <button
+              type="button"
+              class="btn-detail-secondary"
+              (click)="dismissSubmittedSummary()"
+              aria-label="Dismiss confirmation summary"
+            >
+              Dismiss
+            </button>
+          </div>
+          <p class="pending-desc">
+            Your payment receipt has been uploaded and submitted for Platform Admin review. Your
+            existing active subscription and storefront entitlements remain unchanged until approved.
+          </p>
+          <div class="pending-meta-strip">
+            <span><strong>Submitted Plan:</strong> {{ submitted.plan_name }}</span>
+            <span><strong>Amount:</strong> {{ submitted.currency }} {{ submitted.amount }} ({{ submitted.billing_cycle }})</span>
+            <span><strong>Submitted At:</strong> {{ submitted.submitted_at }}</span>
+            <span><strong>Review Status:</strong> {{ submitted.subscription_status }}</span>
+          </div>
+        </section>
+      }
+
+      <!-- PENDING REQUEST CARD -->
       @if (pendingSubscription(); as pending) {
         <section class="pending-request-card" role="status">
           <div class="pending-badge-row">
-            <span class="status-pill pending">● AWAITING VERIFICATION</span>
-            <span class="pending-tag">Request ID #{{ pending.id }}</span>
+            <span class="status-pill pending">● AWAITING ADMIN VERIFICATION</span>
+            @if (pending.plan_code) {
+              <span class="pending-tag">{{ pending.plan_code }}</span>
+            }
           </div>
           <div class="pending-content-grid">
             <div class="pending-details">
-              <h3>{{ pending.plan_name }} Request Submitted</h3>
+              <h3>{{ pending.plan_name }} — Pending Review</h3>
               <p class="pending-desc">
-                Your payment proof is under review by BBG administration. Your current storefront
-                access remains active during review.
+                Your subscription request is queued for Platform Admin verification. Your current
+                active subscription and entitlements remain unchanged until approval.
               </p>
               <div class="pending-meta-strip">
+                <span><strong>Plan:</strong> {{ pending.plan_name }}</span>
                 <span><strong>Amount:</strong> {{ pending.currency }} {{ pending.amount }}</span>
                 <span><strong>Cycle:</strong> {{ pending.billing_cycle }}</span>
-                <span><strong>Submitted:</strong> {{ pending.created_on }}</span>
+                <span>
+                  <strong>Payment Ref:</strong>
+                  {{ pending.latest_payment_reference || 'Submitted with receipt' }}
+                </span>
+                <span>
+                  <strong>Proof Status:</strong>
+                  {{ pending.latest_proof_review_status || 'PENDING' }}
+                </span>
+                <span>
+                  <strong>Submitted:</strong>
+                  {{ pending.latest_proof_submitted_on || pending.created_on }}
+                </span>
+                <span><strong>Admin Review:</strong> {{ pending.subscription_status }}</span>
               </div>
             </div>
             <div class="pending-action-side">
               <button class="btn-detail-secondary" type="button" (click)="openDetail(pending)">
                 View Details
               </button>
-              <button
-                class="btn-cancel-pending"
-                type="button"
-                (click)="cancelPendingRequest(pending.id)"
-                [disabled]="cancellingPending()"
-              >
-                {{ cancellingPending() ? 'Cancelling…' : 'Cancel Request' }}
-              </button>
+              @if (canManage()) {
+                @if (confirmingCancelId() === pending.id) {
+                  <div class="cancel-confirm-box" role="alert">
+                    <span>Cancel pending {{ pending.plan_name }} request?</span>
+                    <div class="cancel-confirm-actions">
+                      <button
+                        class="btn-cancel-confirm"
+                        type="button"
+                        (click)="cancelPendingRequest(pending.id)"
+                        [disabled]="cancellingPending()"
+                      >
+                        {{ cancellingPending() ? 'Cancelling…' : 'Confirm Cancel' }}
+                      </button>
+                      <button
+                        class="btn-detail-secondary"
+                        type="button"
+                        (click)="abortCancelPendingRequest()"
+                        [disabled]="cancellingPending()"
+                      >
+                        Keep Request
+                      </button>
+                    </div>
+                  </div>
+                } @else {
+                  <button
+                    class="btn-cancel-pending"
+                    type="button"
+                    (click)="promptCancelPendingRequest(pending.id)"
+                    [disabled]="cancellingPending()"
+                  >
+                    {{ cancellingPending() ? 'Cancelling…' : 'Cancel Request' }}
+                  </button>
+                }
+              }
             </div>
           </div>
         </section>
       }
 
-      <!-- REJECTED REQUEST BANNER / CARD -->
-      @if (rejectedSubscription(); as rejected) {
-        <section class="rejected-request-card" role="alert">
-          <div class="rejected-badge-row">
-            <span class="status-pill rejected">● ACTION REQUIRED: REJECTED</span>
-            <span class="pending-tag">Request ID #{{ rejected.id }}</span>
-          </div>
-          <div class="pending-content-grid">
-            <div class="pending-details">
-              <h3>{{ rejected.plan_name }} Request Rejected</h3>
-              <p class="pending-desc">
-                {{
-                  rejected.rejection_reason ||
-                    'Your payment proof could not be verified. Please upload an updated receipt or switch to another plan.'
-                }}
-              </p>
-              <div class="pending-meta-strip">
-                <span><strong>Amount:</strong> {{ rejected.currency }} {{ rejected.amount }}</span>
-                <span><strong>Cycle:</strong> {{ rejected.billing_cycle }}</span>
+      <!-- REJECTED SUBSCRIPTION REQUESTS (NEVER HIDDEN BY PENDING REQUESTS; SUPPORTS MULTIPLE) -->
+      @if (rejectedSubscriptions().length) {
+        <section class="rejected-requests-group" aria-label="Rejected subscription requests">
+          @for (rejected of rejectedSubscriptions(); track rejected.id; let idx = $index) {
+            <article class="rejected-request-card" role="alert">
+              <div class="rejected-badge-row">
+                <span class="status-pill rejected">
+                  ● {{ idx === 0 ? 'LATEST REJECTED REQUEST' : 'EARLIER REJECTED REQUEST' }}
+                </span>
+                @if (rejected.plan_code) {
+                  <span class="pending-tag">{{ rejected.plan_code }}</span>
+                }
               </div>
-            </div>
-            <div class="pending-action-side">
-              <button class="btn-primary" type="button" (click)="openDetail(rejected)">
-                Resubmit Updated Info →
-              </button>
-              <button
-                class="btn-detail-secondary"
-                type="button"
-                (click)="openRenewalDrawer(rejected)"
-              >
-                Switch Plan
-              </button>
-            </div>
-          </div>
+              <div class="pending-content-grid">
+                <div class="pending-details">
+                  <h3>{{ rejected.plan_name }} Request Rejected</h3>
+                  <p class="pending-desc">
+                    <strong>Rejection Reason:</strong>
+                    {{
+                      rejected.rejection_reason ||
+                        'No specific reason was recorded. Open details to inspect proof history and resubmit.'
+                    }}
+                  </p>
+                  <div class="pending-meta-strip">
+                    <span><strong>Amount:</strong> {{ rejected.currency }} {{ rejected.amount }}</span>
+                    <span><strong>Cycle:</strong> {{ rejected.billing_cycle }}</span>
+                    @if (rejected.latest_reviewed_on || rejected.updated_on || rejected.created_on) {
+                      <span>
+                        <strong>Rejected On:</strong>
+                        {{ rejected.latest_reviewed_on || rejected.updated_on || rejected.created_on }}
+                      </span>
+                    }
+                    @if (rejected.latest_payment_reference) {
+                      <span><strong>Ref:</strong> {{ rejected.latest_payment_reference }}</span>
+                    }
+                  </div>
+                </div>
+                <div class="pending-action-side">
+                  <button class="btn-primary" type="button" (click)="openDetail(rejected)">
+                    {{ canManage() ? 'Open & Resubmit →' : 'View Rejection Details' }}
+                  </button>
+                </div>
+              </div>
+            </article>
+          }
         </section>
       }
 
@@ -132,14 +216,10 @@
 
             <div class="plan-dates-line">
               @if (active.starts_on) {
-                <span
-                  >Started: <strong>{{ active.starts_on }}</strong></span
-                >
+                <span>Started: <strong>{{ active.starts_on }}</strong></span>
               }
               @if (active.ends_on) {
-                <span
-                  >Valid until: <strong>{{ active.ends_on }}</strong></span
-                >
+                <span>Valid until: <strong>{{ active.ends_on }}</strong></span>
               }
             </div>
 
@@ -150,7 +230,6 @@
               </div>
             </div>
 
-            <!-- GRACE PERIOD NOTICE BANNER -->
             @if (graceInfo(active).inGracePeriod) {
               <div class="grace-alert-box" role="alert">
                 <span class="grace-icon" aria-hidden="true">⏳</span>
@@ -165,7 +244,6 @@
               </div>
             }
 
-            <!-- PLAN OFFERINGS (STRICT: NO 0/FALSE/UNAVAILABLE) -->
             <div class="plan-entitlements-box">
               <span class="entitlements-title">Included in your plan:</span>
               <ul class="features-checklist">
@@ -187,42 +265,61 @@
               {{
                 graceInfo(active).inGracePeriod
                   ? 'Renew your plan now to keep your storefront online.'
-                  : 'Need to extend your active subscription period?'
+                  : 'Review your active subscription, renew early, or upgrade to another plan.'
               }}
             </p>
             <div class="hero-action-buttons">
               <button class="btn-detail-secondary" type="button" (click)="openDetail(active)">
                 View Details
               </button>
-              <button
-                class="btn-primary"
-                type="button"
-                (click)="openRenewalDrawer(active)"
-                [disabled]="busy()"
-              >
-                {{
-                  graceInfo(active).inGracePeriod ? 'Renew subscription now' : 'Renew current plan'
-                }}
+              <button class="btn-detail-secondary" type="button" (click)="explorePlans()">
+                Explore Plans
               </button>
+              @if (canManage()) {
+                <button
+                  class="btn-primary"
+                  type="button"
+                  (click)="openRenewalDrawer(active)"
+                  [disabled]="busy()"
+                >
+                  {{
+                    graceInfo(active).inGracePeriod ? 'Renew Subscription Now' : 'Renew Subscription'
+                  }}
+                </button>
+                @if (plans().length > 1) {
+                  <button
+                    class="btn-upgrade-outline"
+                    type="button"
+                    (click)="openUpgradeSelectionDrawer()"
+                    [disabled]="busy()"
+                  >
+                    Upgrade Plan
+                  </button>
+                }
+              }
             </div>
           </div>
         </section>
 
-        <!-- UPGRADE PLANS GRID -->
-        <section class="upgrade-section">
+        <!-- AVAILABLE PLANS GRID -->
+        <section class="upgrade-section" id="available-plans-section">
           <div class="section-title-row">
             <div>
-              <h3>Explore &amp; Upgrade Subscription Tiers</h3>
+              <h3>Explore &amp; Upgrade Subscription Plans</h3>
               <p>
-                Switch or upgrade your plan. Your current storefront remains active until your new
-                request is approved.
+                Select any plan to review pricing and payment instructions before submitting a
+                request. Your active subscription remains unchanged until approval.
               </p>
             </div>
           </div>
 
           <div class="plans-grid">
             @for (plan of plans(); track plan.id) {
-              <article class="plan-card" [class.is-current]="plan.id === active.plan_id">
+              <article
+                class="plan-card"
+                [class.is-current]="plan.id === active.plan_id"
+                [class.is-selected]="selectedPlan()?.id === plan.id && drawerOpen()"
+              >
                 <div class="plan-card-top">
                   <div class="plan-code-row">
                     <span class="plan-code">{{ plan.plan_code }}</span>
@@ -246,7 +343,6 @@
                   </div>
                 </div>
 
-                <!-- PLAN OFFERINGS (STRICT: NO 0/FALSE/UNAVAILABLE) -->
                 <div class="plan-card-features">
                   <span class="features-heading">Plan Inclusions:</span>
                   <ul class="features-checklist">
@@ -259,17 +355,19 @@
                   </ul>
                 </div>
 
-                <button
-                  class="btn-plan-action"
-                  [class.btn-current]="plan.id === active.plan_id"
-                  type="button"
-                  (click)="
-                    plan.id === active.plan_id ? openRenewalDrawer(active) : openUpgradeDrawer(plan)
-                  "
-                  [disabled]="busy()"
-                >
-                  {{ plan.id === active.plan_id ? 'Renew Current Plan' : 'Choose this Plan →' }}
-                </button>
+                @if (canManage()) {
+                  <button
+                    class="btn-plan-action"
+                    [class.btn-current]="plan.id === active.plan_id"
+                    type="button"
+                    (click)="
+                      plan.id === active.plan_id ? openRenewalDrawer(active) : openUpgradeDrawer(plan)
+                    "
+                    [disabled]="busy()"
+                  >
+                    {{ plan.id === active.plan_id ? 'Renew Current Plan' : 'Select & Review Plan →' }}
+                  </button>
+                }
               </article>
             }
           </div>
@@ -289,14 +387,10 @@
             </div>
             <div class="plan-dates-line">
               @if (expired.starts_on) {
-                <span
-                  >Started: <strong>{{ expired.starts_on }}</strong></span
-                >
+                <span>Started: <strong>{{ expired.starts_on }}</strong></span>
               }
               @if (expired.ends_on) {
-                <span
-                  >Ended: <strong>{{ expired.ends_on }}</strong></span
-                >
+                <span>Ended: <strong>{{ expired.ends_on }}</strong></span>
               }
             </div>
             <div class="bcn-allocation-box">
@@ -304,7 +398,6 @@
               <app-bcn-badge [bcn]="expired.bcn || 'BCN-RETAINED'" />
             </div>
 
-            <!-- PREVIOUS PLAN INCLUSIONS -->
             <div class="plan-entitlements-box">
               <span class="entitlements-title">Features in this plan:</span>
               <ul class="features-checklist">
@@ -323,34 +416,90 @@
 
           <div class="renew-action-side">
             <p class="renew-note">
-              Reactivate this subscription to republish storefront and restore marketplace
+              Reactivate your subscription to republish your storefront and restore marketplace
               visibility.
             </p>
             <div class="hero-action-buttons">
               <button class="btn-detail-secondary" type="button" (click)="openDetail(expired)">
                 View Details
               </button>
-              <button
-                class="btn-primary"
-                type="button"
-                (click)="openRenewalDrawer(expired)"
-                [disabled]="busy()"
-              >
-                Reactivate subscription
+              <button class="btn-detail-secondary" type="button" (click)="explorePlans()">
+                Explore Plans
               </button>
+              @if (canManage()) {
+                <button
+                  class="btn-primary"
+                  type="button"
+                  (click)="openRenewalDrawer(expired)"
+                  [disabled]="busy()"
+                >
+                  Reactivate Subscription
+                </button>
+              }
             </div>
           </div>
         </section>
 
-        <!-- PLANS AVAILABLE FOR REACTIVATION -->
-        <section class="upgrade-section">
+        <section class="upgrade-section" id="available-plans-section">
           <div class="section-title-row">
             <div>
-              <h3>Choose a plan to reactivate</h3>
-              <p>Select any plan to reactivate your digital storefront.</p>
+              <h3>Choose a Plan to Reactivate</h3>
+              <p>Select any eligible plan to review payment details and reactivate your workspace.</p>
             </div>
           </div>
 
+          <div class="plans-grid">
+            @for (plan of plans(); track plan.id) {
+              <article class="plan-card" [class.is-current]="plan.id === expired.plan_id">
+                <div class="plan-card-top">
+                  <div class="plan-code-row">
+                    <span class="plan-code">{{ plan.plan_code }}</span>
+                    @if (plan.id === expired.plan_id) {
+                      <span class="current-plan-badge">PREVIOUS PLAN</span>
+                    }
+                  </div>
+                  <h4>{{ plan.plan_name }}</h4>
+                  <p class="plan-desc">{{ plan.description }}</p>
+                </div>
+                <div class="plan-price-block">
+                  <div class="price-row">
+                    <strong class="price-num">{{ plan.currency }} {{ plan.price }}</strong>
+                    <span class="price-cycle">/ {{ plan.billing_cycle }}</span>
+                  </div>
+                </div>
+                <div class="plan-card-features">
+                  <span class="features-heading">Plan Inclusions:</span>
+                  <ul class="features-checklist">
+                    @for (feat of planFeatures(plan.entitlements); track feat) {
+                      <li>
+                        <span class="check-icon" aria-hidden="true">✓</span>
+                        <span>{{ feat }}</span>
+                      </li>
+                    }
+                  </ul>
+                </div>
+                @if (canManage()) {
+                  <button
+                    class="btn-plan-action"
+                    type="button"
+                    (click)="openUpgradeDrawer(plan)"
+                    [disabled]="busy()"
+                  >
+                    Select &amp; Review Plan →
+                  </button>
+                }
+              </article>
+            }
+          </div>
+        </section>
+      } @else if (plans().length) {
+        <section class="upgrade-section" id="available-plans-section">
+          <div class="section-title-row">
+            <div>
+              <h3>Available Subscription Plans</h3>
+              <p>Select a plan to review payment instructions and submit your subscription request.</p>
+            </div>
+          </div>
           <div class="plans-grid">
             @for (plan of plans(); track plan.id) {
               <article class="plan-card">
@@ -376,14 +525,16 @@
                     }
                   </ul>
                 </div>
-                <button
-                  class="btn-plan-action"
-                  type="button"
-                  (click)="openUpgradeDrawer(plan)"
-                  [disabled]="busy()"
-                >
-                  Subscribe to this Plan →
-                </button>
+                @if (canManage()) {
+                  <button
+                    class="btn-plan-action"
+                    type="button"
+                    (click)="openUpgradeDrawer(plan)"
+                    [disabled]="busy()"
+                  >
+                    Select &amp; Review Plan →
+                  </button>
+                }
               </article>
             }
           </div>
@@ -394,20 +545,28 @@
         </div>
       }
 
-      <!-- SUBSCRIPTION HISTORY -->
+      <!-- SUBSCRIPTION HISTORY (PRESERVES ACTIVE, PENDING, REJECTED, EXPIRED, CANCELLED) -->
       @if (subscriptions().length) {
         <section class="history-card-section">
-          <h3>Subscription History &amp; Orders</h3>
+          <h3>Subscription History &amp; Requests</h3>
           <div class="history-list">
             @for (item of subscriptions(); track item.id) {
               <div class="history-item-row">
                 <div class="history-details">
-                  <strong>{{ item.plan_name }}</strong>
-                  <span class="history-date">Created on {{ item.created_on }}</span>
+                  <div class="history-title-line">
+                    <strong>{{ item.plan_name }}</strong>
+                    <span class="history-amount">{{ item.currency }} {{ item.amount }} / {{ item.billing_cycle }}</span>
+                  </div>
+                  <span class="history-date">Submitted on {{ item.created_on }}</span>
                   @if (item.starts_on && item.ends_on) {
                     <span class="history-date"
-                      >Duration: {{ item.starts_on }} to {{ item.ends_on }}</span
+                      >Validity: {{ item.starts_on }} to {{ item.ends_on }}</span
                     >
+                  }
+                  @if (item.subscription_status === 'REJECTED' && item.rejection_reason) {
+                    <span class="history-rejection-reason">
+                      Rejection reason: {{ item.rejection_reason }}
+                    </span>
                   }
                   @if (item.bcn) {
                     <span class="history-bcn">BCN: {{ item.bcn }}</span>
@@ -416,7 +575,7 @@
                 <div class="history-meta">
                   <app-status-badge [status]="item.subscription_status" />
                   <button class="btn-history-detail" type="button" (click)="openDetail(item)">
-                    View Details
+                    {{ item.subscription_status === 'REJECTED' && canManage() ? 'View / Resubmit' : 'View Details' }}
                   </button>
                 </div>
               </div>
@@ -424,10 +583,7 @@
           </div>
         </section>
       }
-    }
-
-    <!-- COMPATIBILITY SUBMITTED CONFIRMATION STEP -->
-    @else if (step() === 'submitted') {
+    } @else if (step() === 'submitted') {
       <section class="submitted-confirmation-card">
         <div class="confirmation-crest" aria-hidden="true">✓</div>
         <h2>Payment proof submitted!</h2>
@@ -443,7 +599,7 @@
     }
   </div>
 
-  <!-- SLIDE-OVER SUBSCRIPTION CHECKOUT DRAWER -->
+  <!-- STAGED SUBSCRIPTION CHECKOUT DRAWER (STAGE 1 SELECT -> STAGE 2 REVIEW & SUBMIT) -->
   @if (drawerOpen()) {
     <div class="drawer-backdrop" (click)="closeDrawer()" aria-hidden="true"></div>
     <aside
@@ -454,83 +610,124 @@
     >
       <div class="drawer-header">
         <div>
-          <p class="drawer-kicker">SUBSCRIPTION CHECKOUT</p>
+          <p class="drawer-kicker">
+            {{
+              drawerStep() === 'select'
+                ? 'STEP 1 OF 2 · SELECT PLAN'
+                : 'STEP 2 OF 2 · REVIEW & PAYMENT PROOF'
+            }}
+          </p>
           <h2 id="drawer-title">
-            {{ drawerMode() === 'renewal' ? 'Renew Subscription' : 'Switch or Upgrade Plan' }}
+            {{ drawerMode() === 'renewal' ? 'Renew Subscription' : 'Select or Upgrade Plan' }}
           </h2>
         </div>
         <button
           class="btn-drawer-close"
           type="button"
           (click)="closeDrawer()"
+          [disabled]="drawerBusy()"
           aria-label="Close drawer"
         >
           ✕
         </button>
       </div>
 
+      <!-- Staged Stepper Bar -->
+      <div class="checkout-stepper" role="tablist" aria-label="Subscription request steps">
+        <button
+          type="button"
+          class="stepper-tab"
+          [class.active]="drawerStep() === 'select'"
+          (click)="backToPlanSelection()"
+          [disabled]="drawerBusy()"
+        >
+          <span class="step-num">1</span>
+          <span>Select Plan</span>
+        </button>
+        <span class="stepper-divider" aria-hidden="true">→</span>
+        <button
+          type="button"
+          class="stepper-tab"
+          [class.active]="drawerStep() === 'review'"
+          (click)="proceedToCheckoutReview()"
+          [disabled]="drawerBusy() || !selectedPlan()"
+        >
+          <span class="step-num">2</span>
+          <span>Review &amp; Submit</span>
+        </button>
+      </div>
+
       @if (drawerError()) {
         <div class="drawer-notice error" role="alert">
-          <span>⚠️</span>
+          <span aria-hidden="true">⚠️</span>
           <span>{{ drawerError() }}</span>
         </div>
       }
 
       @if (pendingSubscription(); as pending) {
-        <div class="drawer-notice info" role="status">
+        <div class="drawer-notice warning" role="status">
           <span aria-hidden="true">ℹ️</span>
           <span>
-            Submitting will automatically replace your pending request (#{{ pending.id }} —
-            {{ pending.plan_name }}).
+            A pending request for {{ pending.plan_name }} is already awaiting admin review.
+            Cancel that request explicitly on the overview page if you need to submit a different plan.
           </span>
         </div>
       }
 
       <div class="drawer-body">
-        <!-- Interactive Plan Cards + Accessible Select -->
-        <div class="drawer-field-group">
-          <label for="drawer-plan-select" class="drawer-label">1. Choose Subscription Plan</label>
-          @if (plans().length > 1) {
-            <div class="drawer-plan-cards" role="radiogroup" aria-label="Available subscription plans">
-              @for (plan of plans(); track plan.id) {
-                <button
-                  type="button"
-                  class="drawer-plan-option"
-                  [class.selected]="selectedPlan()?.id === plan.id"
-                  (click)="selectPlanInDrawer(plan)"
-                  [disabled]="drawerBusy()"
-                >
-                  <div class="option-top">
-                    <span class="option-name">{{ plan.plan_name }}</span>
-                    @if (activeSubscription()?.plan_id === plan.id) {
-                      <span class="option-tag">Current</span>
+        @if (drawerStep() === 'select') {
+          <div class="drawer-field-group">
+            <label for="drawer-plan-select" class="drawer-label">Choose Subscription Plan</label>
+            @if (plans().length > 0) {
+              <div class="drawer-plan-cards" role="radiogroup" aria-label="Available subscription plans">
+                @for (plan of plans(); track plan.id) {
+                  <button
+                    type="button"
+                    class="drawer-plan-option"
+                    [class.selected]="selectedPlan()?.id === plan.id"
+                    (click)="selectPlanInDrawer(plan)"
+                    [disabled]="drawerBusy()"
+                  >
+                    <div class="option-top">
+                      <span class="option-name">{{ plan.plan_name }}</span>
+                      <div class="option-badges">
+                        @if (activeSubscription()?.plan_id === plan.id) {
+                          <span class="option-tag">Current</span>
+                        }
+                        @if (selectedPlan()?.id === plan.id) {
+                          <span class="option-selected-tag">✓ Selected</span>
+                        }
+                      </div>
+                    </div>
+                    <div class="option-price">
+                      <strong>{{ plan.currency }} {{ plan.price }}</strong>
+                      <span>/ {{ plan.billing_cycle }}</span>
+                    </div>
+                    @if (plan.description) {
+                      <p class="option-desc">{{ plan.description }}</p>
                     }
-                  </div>
-                  <div class="option-price">
-                    <strong>{{ plan.currency }} {{ plan.price }}</strong>
-                    <span>/ {{ plan.billing_cycle }}</span>
-                  </div>
-                </button>
-              }
-            </div>
-          }
-          <select
-            id="drawer-plan-select"
-            class="drawer-select"
-            [value]="selectedPlan()?.id"
-            (change)="onPlanSelectChange($event)"
-            [disabled]="drawerBusy()"
-          >
-            @for (plan of plans(); track plan.id) {
-              <option [value]="plan.id">
-                {{ plan.plan_name }} — {{ plan.currency }} {{ plan.price }} /
-                {{ plan.billing_cycle }}
-              </option>
+                  </button>
+                }
+              </div>
             }
-          </select>
-        </div>
+            <select
+              id="drawer-plan-select"
+              class="drawer-select"
+              [value]="selectedPlan()?.id"
+              (change)="onPlanSelectChange($event)"
+              [disabled]="drawerBusy()"
+            >
+              @for (plan of plans(); track plan.id) {
+                <option [value]="plan.id">
+                  {{ plan.plan_name }} — {{ plan.currency }} {{ plan.price }} /
+                  {{ plan.billing_cycle }}
+                </option>
+              }
+            </select>
+          </div>
+        }
 
-        <!-- Selected plan summary box -->
+        <!-- Selected Plan Summary (Visible in both Select & Review stages) -->
         @if (selectedPlan(); as plan) {
           <div class="selected-plan-summary">
             <div class="plan-summary-head">
@@ -543,7 +740,9 @@
                 <span>/ {{ plan.billing_cycle }}</span>
               </div>
             </div>
-
+            @if (plan.description) {
+              <p class="plan-summary-desc">{{ plan.description }}</p>
+            }
             <div class="plan-summary-features">
               <span class="summary-feat-title">Included in this plan:</span>
               <ul class="summary-feat-list">
@@ -558,129 +757,174 @@
           </div>
         }
 
-        <!-- Official Payment Instructions -->
-        <div class="drawer-payment-section">
-          <h4>Official BBG Payment Details</h4>
-          <p class="drawer-payment-sub">
-            Scan the official QR code via any UPI application (GPay, PhonePe, Paytm, BHIM) or
-            transfer directly to the UPI ID.
-          </p>
+        @if (drawerStep() === 'review') {
+          <!-- Official Payment Instructions -->
+          <div class="drawer-payment-section">
+            <h4>Official BBG Payment Details</h4>
+            <p class="drawer-payment-sub">
+              Complete the payment using the official QR code or UPI ID below, then attach your
+              receipt to submit your request. No subscription record is created until you submit.
+            </p>
 
-          @if (paymentInstructions(); as info) {
-            @if (info.payment_qr_url) {
-              <div class="drawer-qr-box">
-                <img [src]="info.payment_qr_url" alt="Official BBG subscription payment QR code" />
-                <span class="qr-scan-tag">Scan with any UPI app</span>
+            @if (paymentInstructions(); as info) {
+              @if (info.payment_qr_url) {
+                <div class="drawer-qr-box">
+                  <img [src]="info.payment_qr_url" alt="Official BBG subscription payment QR code" />
+                  <span class="qr-scan-tag">Scan with any UPI app</span>
+                </div>
+              }
+
+              <div class="payment-meta-block">
+                @if (info.payment_payee_name) {
+                  <div class="meta-item">
+                    <span class="meta-label">Payee Name</span>
+                    <strong class="meta-value">{{ info.payment_payee_name }}</strong>
+                  </div>
+                }
+                @if (info.payment_upi_id) {
+                  <div class="meta-item">
+                    <span class="meta-label">Official UPI ID</span>
+                    <div class="upi-copy-row">
+                      <code class="upi-code">{{ info.payment_upi_id }}</code>
+                      <button
+                        type="button"
+                        class="btn-copy-upi"
+                        (click)="copyUpiId(info.payment_upi_id)"
+                      >
+                        {{ copiedUpi() ? '✓ Copied' : 'Copy' }}
+                      </button>
+                    </div>
+                  </div>
+                }
+                @if (info.payment_instructions) {
+                  <div class="drawer-instructions-box">
+                    {{ info.payment_instructions }}
+                  </div>
+                }
               </div>
             }
+          </div>
 
-            <div class="payment-meta-block">
-              @if (info.payment_payee_name) {
-                <div class="meta-item">
-                  <span class="meta-label">Payee Name</span>
-                  <strong class="meta-value">{{ info.payment_payee_name }}</strong>
-                </div>
-              }
-              @if (info.payment_upi_id) {
-                <div class="meta-item">
-                  <span class="meta-label">Official UPI ID</span>
-                  <div class="upi-copy-row">
-                    <code class="upi-code">{{ info.payment_upi_id }}</code>
-                    <button
-                      type="button"
-                      class="btn-copy-upi"
-                      (click)="copyUpiId(info.payment_upi_id)"
-                      title="Copy UPI ID to clipboard"
-                    >
-                      {{ copiedUpi() ? '✓ Copied' : 'Copy' }}
-                    </button>
-                  </div>
-                </div>
-              }
-              @if (info.payment_instructions) {
-                <div class="drawer-instructions-box">
-                  {{ info.payment_instructions }}
-                </div>
-              }
-            </div>
-          }
-        </div>
-
-        <!-- Reference & Receipt Form -->
-        <div class="drawer-form-section">
-          <label class="drawer-field">
-            <span class="drawer-label">Payment Reference / UTR Number (optional)</span>
-            <input
-              type="text"
-              class="drawer-input"
-              [value]="drawerReference()"
-              (input)="drawerReference.set($any($event.target).value)"
-              maxlength="120"
-              placeholder="e.g. 12-digit UPI transaction reference / UTR"
-              [disabled]="drawerBusy()"
-            />
-          </label>
-
-          <div class="drawer-field">
-            <span class="drawer-label">
-              Upload payment receipt <span class="required-mark">*</span>
-            </span>
-            <label class="drawer-dropzone">
-              <div class="dropzone-inner">
-                @if (drawerProofPreviewUrl(); as previewUrl) {
-                  <img class="dropzone-preview-img" [src]="previewUrl" alt="Selected receipt preview" />
-                } @else {
-                  <span class="dropzone-icon" aria-hidden="true">📄</span>
-                }
-                @if (drawerProofFile(); as file) {
-                  <span class="dropzone-filename">{{ file.name }}</span>
-                  <span class="dropzone-hint">Click to replace receipt</span>
-                } @else {
-                  <span class="dropzone-prompt">Choose payment screenshot or PDF</span>
-                  <span class="dropzone-hint"
-                    >Accepted formats: JPG, PNG, WEBP, or PDF (Max 10MB)</span
-                  >
-                }
-              </div>
+          <!-- Reference & Receipt Form -->
+          <div class="drawer-form-section">
+            <label class="drawer-field" for="drawer-utr-input">
+              <span class="drawer-label">Payment Reference / UTR Number</span>
               <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp,application/pdf"
-                (change)="onDrawerProofSelected($event)"
+                id="drawer-utr-input"
+                type="text"
+                class="drawer-input"
+                [value]="drawerReference()"
+                (input)="onDrawerReferenceInput($event)"
+                maxlength="120"
+                placeholder="e.g. 12-digit UPI transaction reference / UTR"
                 [disabled]="drawerBusy()"
               />
             </label>
+
+            <div class="drawer-field">
+              <span class="drawer-label">
+                Upload Payment Receipt <span class="required-mark">*</span>
+              </span>
+              <label class="drawer-dropzone" for="drawer-proof-file-input">
+                <div class="dropzone-inner">
+                  @if (drawerProofPreviewUrl(); as previewUrl) {
+                    <img
+                      class="dropzone-preview-img"
+                      [src]="previewUrl"
+                      alt="Selected receipt preview"
+                    />
+                  } @else {
+                    <span class="dropzone-icon" aria-hidden="true">📄</span>
+                  }
+                  @if (drawerProofFile(); as file) {
+                    <span class="dropzone-filename">{{ file.name }}</span>
+                    <span class="dropzone-hint">Click to replace receipt</span>
+                  } @else {
+                    <span class="dropzone-prompt">Choose payment screenshot or PDF</span>
+                    <span class="dropzone-hint"
+                      >Accepted formats: JPG, PNG, WEBP, or PDF (Max 10MB)</span
+                    >
+                  }
+                </div>
+                <input
+                  id="drawer-proof-file-input"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
+                  (change)="onDrawerProofSelected($event)"
+                  [disabled]="drawerBusy()"
+                />
+              </label>
+              @if (drawerProofFile()) {
+                <button
+                  type="button"
+                  class="btn-remove-file"
+                  (click)="clearDrawerFile()"
+                  [disabled]="drawerBusy()"
+                >
+                  Remove selected receipt
+                </button>
+              }
+            </div>
           </div>
-        </div>
+        }
       </div>
 
       <div class="drawer-footer">
-        <button
-          class="btn-drawer-cancel"
-          type="button"
-          (click)="closeDrawer()"
-          [disabled]="drawerBusy()"
-        >
-          Cancel
-        </button>
-        <button
-          class="btn-drawer-submit"
-          type="button"
-          (click)="submitDrawerPayment()"
-          [disabled]="drawerBusy() || !drawerProofFile()"
-        >
-          @if (drawerBusy()) {
-            <span class="btn-spinner" aria-hidden="true"></span>
-            <span>Submitting proof…</span>
-          } @else {
-            <span>Submit Payment Proof</span>
+        @if (drawerStep() === 'select') {
+          <button
+            class="btn-drawer-cancel"
+            type="button"
+            (click)="closeDrawer()"
+            [disabled]="drawerBusy()"
+          >
+            Cancel
+          </button>
+          <button
+            class="btn-drawer-submit"
+            type="button"
+            (click)="proceedToCheckoutReview()"
+            [disabled]="drawerBusy() || !selectedPlan() || !!pendingSubscription()"
+          >
+            <span>Continue to Review &amp; Payment</span>
             <span aria-hidden="true">→</span>
-          }
-        </button>
+          </button>
+        } @else {
+          <button
+            class="btn-drawer-cancel"
+            type="button"
+            (click)="backToPlanSelection()"
+            [disabled]="drawerBusy()"
+          >
+            ← Change Plan
+          </button>
+          <button
+            class="btn-drawer-cancel"
+            type="button"
+            (click)="closeDrawer()"
+            [disabled]="drawerBusy()"
+          >
+            Cancel
+          </button>
+          <button
+            class="btn-drawer-submit"
+            type="button"
+            (click)="submitDrawerPayment()"
+            [disabled]="drawerBusy() || !drawerProofFile() || !!pendingSubscription()"
+          >
+            @if (drawerBusy()) {
+              <span class="btn-spinner" aria-hidden="true"></span>
+              <span>Submitting request…</span>
+            } @else {
+              <span>Submit Subscription Request</span>
+              <span aria-hidden="true">→</span>
+            }
+          </button>
+        }
       </div>
     </aside>
   }
 
-  <!-- SUBSCRIPTION & PAYMENT DETAILS DRAWER -->
+  <!-- SUBSCRIPTION DETAILS, PROOF HISTORY & REJECTED RESUBMISSION DRAWER -->
   @if (detailDrawerOpen()) {
     <div class="drawer-backdrop" (click)="closeDetailDrawer()" aria-hidden="true"></div>
     <aside
@@ -698,6 +942,7 @@
           class="btn-drawer-close"
           type="button"
           (click)="closeDetailDrawer()"
+          [disabled]="resubmitting()"
           aria-label="Close drawer"
         >
           ✕
@@ -706,13 +951,13 @@
 
       @if (detailError()) {
         <div class="drawer-notice error" role="alert">
-          <span>⚠️</span>
+          <span aria-hidden="true">⚠️</span>
           <span>{{ detailError() }}</span>
         </div>
       }
       @if (detailNotice()) {
         <div class="drawer-notice success" role="status">
-          <span>✓</span>
+          <span aria-hidden="true">✓</span>
           <span>{{ detailNotice() }}</span>
         </div>
       }
@@ -724,11 +969,10 @@
             <p>Loading full subscription records…</p>
           </div>
         } @else if (selectedDetail(); as sub) {
-          <!-- Summary card -->
           <div class="selected-plan-summary">
             <div class="plan-summary-head">
               <div>
-                <span class="plan-summary-code">{{ sub.plan_code || 'PLAN' }}</span>
+                <span class="plan-summary-code">{{ sub.plan_code || 'SUBSCRIPTION PLAN' }}</span>
                 <h3>{{ sub.plan_name }}</h3>
               </div>
               <div class="plan-summary-price">
@@ -746,6 +990,12 @@
                 <span class="meta-label">Allocated BCN</span>
                 <strong class="meta-val">{{ sub.bcn || 'Not Assigned' }}</strong>
               </div>
+              @if (sub.created_on) {
+                <div class="meta-cell">
+                  <span class="meta-label">Submitted On</span>
+                  <strong class="meta-val">{{ sub.created_on }}</strong>
+                </div>
+              }
               @if (sub.starts_on) {
                 <div class="meta-cell">
                   <span class="meta-label">Started On</span>
@@ -766,7 +1016,6 @@
               }
             </div>
 
-            <!-- Features -->
             @if (planFeatures(sub.plan_entitlements || sub.entitlements).length) {
               <div class="plan-summary-features">
                 <span class="summary-feat-title">Included in this plan:</span>
@@ -785,7 +1034,6 @@
             }
           </div>
 
-          <!-- Official Payment Instructions -->
           @if (sub.payment_payee_name || sub.payment_upi_id) {
             <div class="drawer-payment-section">
               <h4>Payment Destination</h4>
@@ -811,11 +1059,9 @@
             </div>
           }
 
-          <!-- PAYMENT PROOF & VERIFICATION STATE -->
           <div class="drawer-proof-section">
             <h4>Payment Proof &amp; Verification</h4>
 
-            <!-- 1. LOCKED IF ACTIVE / APPROVED / EXPIRED -->
             @if (
               ['ACTIVE', 'APPROVED', 'EXPIRED', 'GRACE_PERIOD'].includes(
                 sub.subscription_status.toUpperCase()
@@ -833,99 +1079,119 @@
               </div>
             }
 
-            <!-- 2. REJECTED: User can change and resubmit! -->
             @if (sub.subscription_status.toUpperCase() === 'REJECTED') {
-              <div class="proof-rejected-box">
+              <div class="proof-rejected-box" role="alert">
                 <span class="warn-icon" aria-hidden="true">⚠️</span>
                 <div class="proof-box-content">
-                  <strong>Payment Proof Rejected</strong>
+                  <strong>Subscription Request Rejected</strong>
                   <p>
                     {{
                       sub.rejection_reason ||
-                        'Your payment proof was rejected. Please review the note and upload a clear payment receipt below to resubmit.'
+                        'Your payment proof was rejected. Review the decision history below and upload a revised receipt to resubmit.'
                     }}
                   </p>
+                  @if (sub.latest_reviewed_on || sub.updated_on) {
+                    <small class="rejection-timestamp">
+                      Rejected on {{ sub.latest_reviewed_on || sub.updated_on }}
+                    </small>
+                  }
                 </div>
               </div>
 
-              <div class="resubmit-proof-form">
-                <h5>Upload Revised Receipt to Resubmit</h5>
-                @if (plans().length > 1) {
-                  <label class="drawer-field">
-                    <span class="drawer-label">Subscription Plan</span>
-                    <select
-                      class="drawer-select"
-                      [value]="resubmitPlanId() || sub.plan_id"
-                      (change)="resubmitPlanId.set(+$any($event.target).value)"
-                      [disabled]="resubmitting()"
-                    >
-                      @for (plan of plans(); track plan.id) {
-                        <option [value]="plan.id">
-                          {{ plan.plan_name }} — {{ plan.currency }} {{ plan.price }} /
-                          {{ plan.billing_cycle }}
-                        </option>
-                      }
-                    </select>
-                  </label>
-                }
-                <label class="drawer-field">
-                  <span class="drawer-label">Payment Reference / UTR Number (optional)</span>
-                  <input
-                    type="text"
-                    class="drawer-input"
-                    [value]="resubmitReference()"
-                    (input)="resubmitReference.set($any($event.target).value)"
-                    placeholder="e.g. 12-digit UPI transaction reference / UTR"
-                    [disabled]="resubmitting()"
-                  />
-                </label>
-
-                <div class="drawer-field">
-                  <span class="drawer-label"
-                    >Payment Receipt Screenshot or PDF <span class="required-mark">*</span></span
-                  >
-                  <label class="drawer-dropzone">
-                    <div class="dropzone-inner">
-                      @if (resubmitProofPreviewUrl(); as previewUrl) {
-                        <img
-                          class="dropzone-preview-img"
-                          [src]="previewUrl"
-                          alt="Revised receipt preview"
-                        />
-                      } @else {
-                        <span class="dropzone-icon" aria-hidden="true">📄</span>
-                      }
-                      @if (resubmitProofFile(); as file) {
-                        <span class="dropzone-filename">{{ file.name }}</span>
-                        <span class="dropzone-hint">Click to replace receipt</span>
-                      } @else {
-                        <span class="dropzone-prompt"
-                          >Choose revised receipt screenshot or PDF</span
-                        >
-                        <span class="dropzone-hint">JPG, PNG, WEBP, or PDF (Max 10MB)</span>
-                      }
-                    </div>
+              @if (canManage()) {
+                <div class="resubmit-proof-form">
+                  <h5>Upload Revised Receipt to Resubmit</h5>
+                  @if (plans().length > 1) {
+                    <label class="drawer-field" for="resubmit-plan-select">
+                      <span class="drawer-label">Subscription Plan (Optional Change)</span>
+                      <select
+                        id="resubmit-plan-select"
+                        class="drawer-select"
+                        [value]="resubmitPlanId() || sub.plan_id"
+                        (change)="onResubmitPlanChange($event)"
+                        [disabled]="resubmitting()"
+                      >
+                        @for (plan of plans(); track plan.id) {
+                          <option [value]="plan.id">
+                            {{ plan.plan_name }} — {{ plan.currency }} {{ plan.price }} /
+                            {{ plan.billing_cycle }}
+                          </option>
+                        }
+                      </select>
+                    </label>
+                  }
+                  <label class="drawer-field" for="resubmit-utr-input">
+                    <span class="drawer-label">Payment Reference / UTR Number</span>
                     <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,application/pdf"
-                      (change)="onResubmitFileSelected($event)"
+                      id="resubmit-utr-input"
+                      type="text"
+                      class="drawer-input"
+                      [value]="resubmitReference()"
+                      (input)="onResubmitReferenceInput($event)"
+                      maxlength="120"
+                      placeholder="e.g. 12-digit UPI transaction reference / UTR"
                       [disabled]="resubmitting()"
                     />
                   </label>
-                </div>
 
-                <button
-                  type="button"
-                  class="btn-resubmit-proof"
-                  (click)="submitResubmittedProof()"
-                  [disabled]="resubmitting() || !resubmitProofFile()"
-                >
-                  {{ resubmitting() ? 'Submitting receipt…' : 'Resubmit Payment Proof →' }}
-                </button>
-              </div>
+                  <div class="drawer-field">
+                    <span class="drawer-label">
+                      Revised Payment Receipt (Screenshot or PDF)
+                      <span class="required-mark">*</span>
+                    </span>
+                    <label class="drawer-dropzone" for="resubmit-proof-file-input">
+                      <div class="dropzone-inner">
+                        @if (resubmitProofPreviewUrl(); as previewUrl) {
+                          <img
+                            class="dropzone-preview-img"
+                            [src]="previewUrl"
+                            alt="Revised receipt preview"
+                          />
+                        } @else {
+                          <span class="dropzone-icon" aria-hidden="true">📄</span>
+                        }
+                        @if (resubmitProofFile(); as file) {
+                          <span class="dropzone-filename">{{ file.name }}</span>
+                          <span class="dropzone-hint">Click to replace receipt</span>
+                        } @else {
+                          <span class="dropzone-prompt"
+                            >Choose revised receipt screenshot or PDF</span
+                          >
+                          <span class="dropzone-hint">JPG, PNG, WEBP, or PDF (Max 10MB)</span>
+                        }
+                      </div>
+                      <input
+                        id="resubmit-proof-file-input"
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,application/pdf"
+                        (change)="onResubmitFileSelected($event)"
+                        [disabled]="resubmitting()"
+                      />
+                    </label>
+                    @if (resubmitProofFile()) {
+                      <button
+                        type="button"
+                        class="btn-remove-file"
+                        (click)="clearResubmitFile()"
+                        [disabled]="resubmitting()"
+                      >
+                        Remove selected receipt
+                      </button>
+                    }
+                  </div>
+
+                  <button
+                    type="button"
+                    class="btn-resubmit-proof"
+                    (click)="submitResubmittedProof()"
+                    [disabled]="resubmitting() || !resubmitProofFile()"
+                  >
+                    {{ resubmitting() ? 'Submitting receipt…' : 'Resubmit Subscription Request →' }}
+                  </button>
+                </div>
+              }
             }
 
-            <!-- 3. PENDING: Under Review -->
             @if (sub.subscription_status.toUpperCase() === 'PENDING') {
               <div class="proof-pending-box">
                 <span class="clock-icon" aria-hidden="true">⏳</span>
@@ -939,19 +1205,42 @@
               </div>
             }
 
-            <!-- Submitted Proofs History List -->
+            <!-- REVIEW HISTORY TIMELINE -->
+            @if (sub.review_history && sub.review_history.length) {
+              <div class="proofs-history-list">
+                <span class="proofs-title">Review History</span>
+                @for (entry of sub.review_history; track entry.id) {
+                  <div class="proof-history-card">
+                    <div class="proof-meta-line">
+                      <strong class="proof-ref">{{ entry.decision }}</strong>
+                      <span class="proof-date-line">{{ entry.reviewed_on }}</span>
+                    </div>
+                    @if (entry.review_reason) {
+                      <div class="proof-notes-line">
+                        <strong>Reason / Note:</strong> {{ entry.review_reason }}
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+            }
+
+            <!-- SUBMITTED PROOFS HISTORY LIST -->
             @if (sub.proofs && sub.proofs.length) {
               <div class="proofs-history-list">
-                <span class="proofs-title">Submitted Receipts</span>
-                @for (proof of sub.proofs; track proof.id) {
+                <span class="proofs-title">Submitted Payment Receipts ({{ sub.proofs.length }})</span>
+                @for (proof of sub.proofs; track proof.id; let pIdx = $index) {
                   <div class="proof-history-card">
                     <div class="proof-meta-line">
                       <span class="proof-ref">
-                        Ref: <strong>{{ proof.payment_reference || 'No UTR' }}</strong>
+                        {{ pIdx === 0 ? 'Latest Receipt' : 'Earlier Receipt' }} · Ref:
+                        <strong>{{ proof.payment_reference || 'Not provided' }}</strong>
                       </span>
                       <span
                         class="proof-badge"
-                        [class.verified]="proof.review_status === 'VERIFIED'"
+                        [class.verified]="
+                          proof.review_status === 'VERIFIED' || proof.review_status === 'APPROVED'
+                        "
                         [class.rejected]="proof.review_status === 'REJECTED'"
                       >
                         {{ proof.review_status }}
@@ -961,6 +1250,14 @@
                       <div class="proof-date-line">Submitted on {{ proof.submitted_on }}</div>
                     }
                     @if (proof.proof_file_url) {
+                      @if (!proof.proof_file_url.split('?')[0].toLowerCase().endsWith('.pdf')) {
+                        <div class="bbg-media-stage">
+                          <img
+                            [src]="proof.proof_file_url"
+                            alt="Submitted payment receipt"
+                          />
+                        </div>
+                      }
                       <div class="proof-view-action">
                         <a
                           [href]="proof.proof_file_url"
@@ -968,7 +1265,7 @@
                           rel="noopener noreferrer"
                           class="btn-receipt-link"
                         >
-                          📄 View Submitted Receipt ↗
+                          📄 {{ proof.proof_file_url.split('?')[0].toLowerCase().endsWith('.pdf') ? 'Open PDF Receipt ↗' : 'View Full Receipt ↗' }}
                         </a>
                       </div>
                     }
@@ -990,4 +1287,4 @@
       </div>
     </aside>
   }
-</main>
+</div>

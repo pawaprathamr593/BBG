@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../../core/auth/auth.service';
+import { ConfirmationService, NotificationService } from '../../../../core/notifications';
 import { WorkspaceContextService } from '../../../../core/workspace/workspace-context.service';
 import { WorkspaceModuleApiService } from '../../../../core/workspace/workspace-module-api.service';
 import { WorkspaceDrawer } from '../../../../shared/workspace-drawer/workspace-drawer';
@@ -60,7 +61,11 @@ export class StorefrontModule {
   readonly drawerOpen = signal(false);
   readonly saving = signal(false);
   readonly error = signal('');
+  readonly brokenUrls = signal<Record<string, boolean>>({});
+  readonly lightboxMedia = signal<{ url: string; caption: string } | null>(null);
   private readonly auth = inject(AuthService);
+  private readonly notifications = inject(NotificationService);
+  private readonly confirmation = inject(ConfirmationService);
   private readonly destroyRef = inject(DestroyRef);
   private alive = true;
 
@@ -161,9 +166,14 @@ export class StorefrontModule {
       });
       if (!this.alive) return;
       this.drawerOpen.set(false);
+      this.notifications.success('Storefront settings saved successfully.');
       this.refreshRequested.emit();
     } catch (error) {
-      if (this.alive) this.error.set(this.auth.errorMessage(error));
+      if (this.alive) {
+        const msg = this.auth.errorMessage(error);
+        this.error.set(msg);
+        this.notifications.error(msg);
+      }
     } finally {
       if (this.alive) this.saving.set(false);
     }
@@ -172,8 +182,16 @@ export class StorefrontModule {
   async togglePublication(): Promise<void> {
     if (!this.canEdit() || this.saving()) return;
     const publish = this.status() !== 'PUBLISHED';
-    if (!window.confirm(publish ? 'Publish this storefront now?' : 'Unpublish this storefront?'))
-      return;
+    const confirmed = await this.confirmation.confirm({
+      type: publish ? 'standard' : 'warning',
+      title: publish ? 'Publish Storefront' : 'Unpublish Storefront',
+      message: publish ? 'Publish this storefront now?' : 'Unpublish this storefront?',
+      consequences: publish
+        ? 'Your storefront will become visible to customers on the BBG marketplace.'
+        : 'Your storefront will be hidden from public marketplace visitors until republished.',
+      confirmText: publish ? 'Publish' : 'Unpublish',
+    });
+    if (!confirmed.confirmed) return;
     const tenantId = this.workspace.activeTenantId();
     if (!tenantId) return;
     this.saving.set(true);
@@ -185,9 +203,14 @@ export class StorefrontModule {
         { tenant_id: tenantId },
       );
       if (!this.alive) return;
+      this.notifications.success(publish ? 'Storefront published successfully.' : 'Storefront unpublished.');
       this.refreshRequested.emit();
     } catch (error) {
-      if (this.alive) this.error.set(this.auth.errorMessage(error));
+      if (this.alive) {
+        const msg = this.auth.errorMessage(error);
+        this.error.set(msg);
+        this.notifications.error(msg);
+      }
     } finally {
       if (this.alive) this.saving.set(false);
     }
@@ -205,5 +228,42 @@ export class StorefrontModule {
 
   status(): string {
     return String(this.storefront()['publication_status'] ?? 'Not published');
+  }
+
+  logoUrl(): string {
+    const val = this.storefront()['logo_url'];
+    return typeof val === 'string' && val.trim() && !this.brokenUrls()[val.trim()] ? val.trim() : '';
+  }
+
+  coverUrl(): string {
+    const val = this.storefront()['cover_image_url'];
+    return typeof val === 'string' && val.trim() && !this.brokenUrls()[val.trim()] ? val.trim() : '';
+  }
+
+  markBroken(url: string): void {
+    if (!url) return;
+    this.brokenUrls.update((prev) => ({ ...prev, [url]: true }));
+  }
+
+  initials(): string {
+    const name = String(
+      this.storefront()['storefront_title'] ?? this.storefront()['business_name'] ?? 'S',
+    ).trim();
+    return (
+      name
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((p) => p.charAt(0).toUpperCase())
+        .join('') || 'S'
+    );
+  }
+
+  openLightbox(url: string, caption: string): void {
+    if (!url) return;
+    this.lightboxMedia.set({ url, caption });
+  }
+
+  closeLightbox(): void {
+    this.lightboxMedia.set(null);
   }
 }

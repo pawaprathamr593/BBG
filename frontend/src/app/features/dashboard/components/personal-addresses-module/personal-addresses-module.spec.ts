@@ -86,4 +86,21 @@ describe('PersonalAddressesModule', () => {
     expect(component.form().city).toBe('Mumbai');
     expect(component.form().is_default).toBe(true);
   });
+
+  it('opens View Details drawer without exposing database IDs and transitions to Edit', () => {
+    component.view(mockAddresses[0]);
+    fixture.detectChanges();
+
+    const el: HTMLElement = fixture.nativeElement;
+    expect(component.detailAddress()).toEqual(mockAddresses[0]);
+    expect(el.textContent).toContain('Recipient & Contact');
+    expect(el.textContent).toContain('Delivery Address');
+    expect(el.textContent).toContain('Jane Doe');
+    expect(el.textContent).not.toContain('#10');
+
+    component.editFromDetail();
+    expect(component.detailAddress()).toBeNull();
+    expect(component.drawerOpen()).toBe(true);
+    expect(component.editingId()).toBe(10);
+  });
 });

@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../../core/auth/auth.service';
+import { ConfirmationService, NotificationService } from '../../../../core/notifications';
 import { WorkspaceModuleApiService } from '../../../../core/workspace/workspace-module-api.service';
 import { createResponsiveViewMode } from '../../../../core/workspace/responsive-view';
 import { WorkspaceDrawer } from '../../../../shared/workspace-drawer/workspace-drawer';
@@ -61,11 +62,14 @@ export class PlatformCategoriesModule {
   readonly viewMode = this.responsiveView.viewMode;
   readonly setViewMode = this.responsiveView.setViewMode;
   readonly drawerOpen = signal(false);
+  readonly detailCategory = signal<CategoryRecord | null>(null);
   readonly editingId = signal<number | null>(null);
   readonly form = signal<CategoryForm>(emptyForm());
   readonly busy = signal(false);
   readonly error = signal('');
   readonly notice = signal('');
+  private readonly notifications = inject(NotificationService);
+  private readonly confirmation = inject(ConfirmationService);
 
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
@@ -158,11 +162,17 @@ export class PlatformCategoriesModule {
         'adminParam',
       );
       if (!this.alive) return;
-      this.notice.set(id === null ? 'Category created.' : 'Category updated.');
+      const message = id === null ? 'Category created successfully.' : 'Category updated successfully.';
+      this.notice.set(message);
+      this.notifications.success(message);
       this.drawerOpen.set(false);
       this.refreshRequested.emit();
     } catch (error) {
-      if (this.alive) this.error.set(this.auth.errorMessage(error));
+      if (this.alive) {
+        const msg = this.auth.errorMessage(error);
+        this.error.set(msg);
+        this.notifications.error(msg);
+      }
     } finally {
       if (this.alive) this.busy.set(false);
     }
@@ -172,12 +182,14 @@ export class PlatformCategoriesModule {
     if (!this.canDelete() || this.busy()) return;
     const id = Number(category['category_id'] ?? category['id'] ?? 0);
     if (!id) return;
-    if (
-      !window.confirm(
-        'Soft-delete this category? Categories referenced by active businesses or products cannot be deleted.',
-      )
-    )
-      return;
+    const confirmed = await this.confirmation.confirm({
+      type: 'destructive',
+      title: 'Delete Category',
+      message: `Soft-delete "${String(category['category_name'] ?? 'this category')}"?`,
+      consequences: 'Categories referenced by active businesses or products cannot be deleted.',
+      confirmText: 'Delete Category',
+    });
+    if (!confirmed.confirmed) return;
     this.busy.set(true);
     this.error.set('');
     try {
@@ -189,9 +201,12 @@ export class PlatformCategoriesModule {
       );
       if (!this.alive) return;
       this.notice.set('Category deleted.');
+      this.notifications.success('Category deleted.');
       this.refreshRequested.emit();
     } catch (error) {
-      this.error.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.error.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.busy.set(false);
     }
@@ -238,5 +253,20 @@ export class PlatformCategoriesModule {
   }
   order(category: CategoryRecord): number {
     return Number(category['display_order'] ?? 0);
+  }
+  view(category: CategoryRecord): void {
+    this.detailCategory.set(category);
+  }
+  editFromDetail(): void {
+    const cat = this.detailCategory();
+    if (!cat || !this.canUpdate()) return;
+    this.detailCategory.set(null);
+    this.edit(cat);
+  }
+  parentName(category: CategoryRecord): string {
+    const parentId = Number(category['parent_category_id'] ?? 0);
+    if (!parentId) return 'Top-level category';
+    const match = this.categories().find((c) => this.categoryId(c) === parentId);
+    return match ? this.name(match) : 'Assigned parent category';
   }
 }

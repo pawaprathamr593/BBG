@@ -14,6 +14,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AuthDialogService } from '../../../../core/auth/auth-dialog.service';
+import { NotificationService } from '../../../../core/notifications';
 import { EngagementApiService } from '../../../../core/engagement/engagement-api.service';
 import {
   MarketplaceApiService,
@@ -51,6 +52,7 @@ export class PromotionDetail implements OnInit {
   private readonly api = inject(MarketplaceApiService);
   private readonly engagementApi = inject(EngagementApiService);
   private readonly authDialog = inject(AuthDialogService);
+  private readonly notifications = inject(NotificationService);
 
   private readonly commentsAnchorRef = viewChild<ElementRef<HTMLElement>>('commentsAnchor');
 
@@ -185,7 +187,9 @@ export class PromotionDetail implements OnInit {
     }
     this.writeSavedIds(savedIds);
     this.isSaved.set(nextSaved);
-    this.saveFeedback.set(nextSaved ? 'Promotion saved to bookmarks.' : 'Removed from bookmarks.');
+    const saveMsg = nextSaved ? 'Promotion saved to bookmarks.' : 'Removed from bookmarks.';
+    this.saveFeedback.set(saveMsg);
+    this.notifications.info(saveMsg);
     setTimeout(() => this.saveFeedback.set(null), 2200);
   }
 
@@ -197,9 +201,11 @@ export class PromotionDetail implements OnInit {
         await navigator.clipboard.writeText(url);
       }
       this.shareFeedback.set('Link copied to clipboard!');
+      this.notifications.success('Link copied to clipboard!');
       setTimeout(() => this.shareFeedback.set(null), 2500);
     } catch {
       this.shareFeedback.set('Unable to copy link.');
+      this.notifications.error('Unable to copy link.');
       setTimeout(() => this.shareFeedback.set(null), 2500);
     }
   }
@@ -249,10 +255,11 @@ export class PromotionDetail implements OnInit {
       this.reportOpen.set(false);
       this.reportDetails.set('');
       this.reportFeedback.set('Report submitted for moderation review.');
+      this.notifications.success('Report submitted for moderation review.');
     } catch (err) {
-      this.reportError.set(
-        err instanceof Error ? err.message : 'Unable to submit report right now.',
-      );
+      const msg = err instanceof Error ? err.message : 'Unable to submit report right now.';
+      this.reportError.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.submittingReport.set(false);
     }

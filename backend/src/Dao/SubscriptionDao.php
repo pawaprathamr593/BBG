@@ -51,6 +51,32 @@ final readonly class SubscriptionDao
             LIMIT 1", [':tenant_id' => $tenantId], 'hasPendingSubscription');
     }
 
+    public function hasPendingSubscriptionForUpdate(
+        ConnectionInterface $db,
+        int $tenantId,
+        int $excludeSubscriptionId = 0,
+    ): array {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        return $this->one($db, "SELECT id FROM TENANT_SUBSCRIPTIONS
+            WHERE tenant_id = :tenant_id AND subscription_status = 'PENDING'
+                AND id <> :exclude_id AND status = 'A'
+            LIMIT 1 FOR UPDATE",
+            [':tenant_id' => $tenantId, ':exclude_id' => $excludeSubscriptionId],
+            'hasPendingSubscriptionForUpdate');
+    }
+
+    public function getLatestReplaceableSubscription(ConnectionInterface $db, int $tenantId): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        return $this->one($db, "SELECT id, plan_id, subscription_status, starts_on, ends_on
+            FROM TENANT_SUBSCRIPTIONS
+            WHERE tenant_id = :tenant_id
+                AND subscription_status IN ('ACTIVE', 'EXPIRED')
+                AND status = 'A'
+            ORDER BY CASE WHEN subscription_status = 'ACTIVE' THEN 0 ELSE 1 END ASC, id DESC
+            LIMIT 1", [':tenant_id' => $tenantId], 'getLatestReplaceableSubscription');
+    }
+
     public function insertSubscription(ConnectionInterface $db, int $tenantId, int $planId, int $userId, string $amount, string $currency, ?int $upgradeFromSubscriptionId = null): array
     {
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
@@ -108,15 +134,74 @@ final readonly class SubscriptionDao
         return $resArr;
     }
 
-    public function setRejectedSubscriptionPending(ConnectionInterface $db, int $tenantId, int $subscriptionId, int $userId): array
-    {
+    public function upsertSubscriptionPaymentInstructions(
+        ConnectionInterface $db,
+        int $tenantId,
+        int $subscriptionId,
+        int $userId,
+        array $config,
+    ): array {
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
         try {
+            $db->createCommand("INSERT INTO TENANT_SUBSCRIPTION_PAYMENT_INSTRUCTIONS
+                (tenant_id, subscription_id, qr_config_id, config_version, payee_name, upi_id,
+                 qr_file_path, payment_instructions, captured_on, status, created_by, updated_by)
+                VALUES (:tenant_id, :subscription_id, :config_id, :version, :payee, :upi,
+                 :qr_path, :instructions, CURRENT_TIMESTAMP, 'A', :user_id, :user_id)
+                ON DUPLICATE KEY UPDATE
+                    qr_config_id = VALUES(qr_config_id),
+                    config_version = VALUES(config_version),
+                    payee_name = VALUES(payee_name),
+                    upi_id = VALUES(upi_id),
+                    qr_file_path = VALUES(qr_file_path),
+                    payment_instructions = VALUES(payment_instructions),
+                    captured_on = CURRENT_TIMESTAMP,
+                    status = 'A',
+                    updated_by = VALUES(updated_by),
+                    updated_on = CURRENT_TIMESTAMP",
+                [':tenant_id' => $tenantId, ':subscription_id' => $subscriptionId,
+                 ':config_id' => (int) $config['id'], ':version' => (int) $config['config_version'],
+                 ':payee' => (string) $config['payee_name'], ':upi' => (string) $config['upi_id'],
+                 ':qr_path' => (string) $config['qr_file_path'],
+                 ':instructions' => $config['payment_instructions'] ?? null,
+                 ':user_id' => $userId])->execute();
+            $resArr['status'] = 'SUCCESS';
+            $resArr['data'] = ['subscription_id' => $subscriptionId, 'config_version' => (int) $config['config_version']];
+        } catch (Throwable $exception) {
+            return $this->error('upsertSubscriptionPaymentInstructions', $exception);
+        }
+        return $resArr;
+    }
+
+    public function setRejectedSubscriptionPending(
+        ConnectionInterface $db,
+        int $tenantId,
+        int $subscriptionId,
+        int $userId,
+        ?int $planId = null,
+        ?string $amount = null,
+        ?string $currency = null,
+    ): array {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        try {
+            $planUpdateSql = '';
+            $params = [
+                ':user_id' => $userId,
+                ':subscription_id' => $subscriptionId,
+                ':tenant_id' => $tenantId,
+            ];
+            if ($planId !== null && $amount !== null && $currency !== null) {
+                $planUpdateSql = ', plan_id = :plan_id, amount = :amount, currency = :currency';
+                $params[':plan_id'] = $planId;
+                $params[':amount'] = $amount;
+                $params[':currency'] = $currency;
+            }
             $affected = $db->createCommand("UPDATE TENANT_SUBSCRIPTIONS
-                SET subscription_status = 'PENDING', updated_by = :user_id, updated_on = CURRENT_TIMESTAMP
+                SET subscription_status = 'PENDING'" . $planUpdateSql . ",
+                    updated_by = :user_id, updated_on = CURRENT_TIMESTAMP
                 WHERE id = :subscription_id AND tenant_id = :tenant_id
                     AND subscription_status = 'REJECTED' AND status = 'A'",
-                [':user_id' => $userId, ':subscription_id' => $subscriptionId, ':tenant_id' => $tenantId])->execute();
+                $params)->execute();
             if ($affected !== 1) {
                 $resArr['msgArr'][] = 'Rejected subscription could not be reopened for review.';
                 return $resArr;
@@ -129,10 +214,42 @@ final readonly class SubscriptionDao
         return $resArr;
     }
 
+    public function insertSubscriptionReviewEvent(
+        ConnectionInterface $db,
+        int $tenantId,
+        int $subscriptionId,
+        ?int $paymentProofId,
+        string $decision,
+        ?string $reason,
+        int $actorUserId,
+    ): array {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        try {
+            $db->createCommand("INSERT INTO TENANT_SUBSCRIPTION_REVIEW_HISTORY
+                (tenant_id, subscription_id, payment_proof_id, decision, review_reason,
+                 reviewer_user_id, reviewed_on, status, created_by, updated_by)
+                VALUES (:tenant_id, :subscription_id, :proof_id, :decision, :reason,
+                 :actor_id, CURRENT_TIMESTAMP, 'A', :actor_id, :actor_id)",
+                [
+                    ':tenant_id' => $tenantId,
+                    ':subscription_id' => $subscriptionId,
+                    ':proof_id' => $paymentProofId,
+                    ':decision' => $decision,
+                    ':reason' => $reason,
+                    ':actor_id' => $actorUserId,
+                ])->execute();
+            $resArr['status'] = 'SUCCESS';
+            $resArr['data'] = ['id' => (int) $db->getLastInsertId()];
+        } catch (Throwable $exception) {
+            return $this->error('insertSubscriptionReviewEvent', $exception);
+        }
+        return $resArr;
+    }
+
     public function getTenantSubscriptions(ConnectionInterface $db, int $tenantId, int $limit, int $offset): array
     {
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
-        return $this->many($db, "SELECT ts.id, ts.upgrade_from_subscription_id, ts.plan_id, p.plan_code, p.plan_name, p.billing_cycle,
+        return $this->many($db, "SELECT ts.id, ts.tenant_id, ts.upgrade_from_subscription_id, ts.plan_id, p.plan_code, p.plan_name, p.billing_cycle,
             p.description AS plan_description,
             (SELECT GROUP_CONCAT(CONCAT(pe.entitlement_code, '=', pe.entitlement_value) ORDER BY pe.entitlement_code SEPARATOR ';')
              FROM PLAN_ENTITLEMENTS pe WHERE pe.plan_id = ts.plan_id AND pe.status = 'A') AS plan_entitlements,
@@ -142,7 +259,7 @@ final readonly class SubscriptionDao
                 ELSE ts.subscription_status 
             END AS subscription_status,
             ts.starts_on, ts.ends_on, ts.renewal_due_on,
-            ts.amount, ts.currency, ts.approved_on, ts.rejection_reason, ts.created_on, ts.bcn,
+            ts.amount, ts.currency, ts.approved_on, ts.approval_reason, ts.rejection_reason, ts.created_on, ts.updated_on, ts.bcn,
             instructions.config_version AS payment_qr_version, instructions.payee_name AS payment_payee_name,
             instructions.upi_id AS payment_upi_id, instructions.qr_file_path AS payment_qr_file_path,
             instructions.payment_instructions,
@@ -151,7 +268,15 @@ final readonly class SubscriptionDao
                 ORDER BY proof.id DESC LIMIT 1) AS latest_proof_review_status,
             (SELECT proof.submitted_on FROM SUBSCRIPTION_PAYMENT_PROOFS proof
                 WHERE proof.tenant_id = ts.tenant_id AND proof.subscription_id = ts.id AND proof.status = 'A'
-                ORDER BY proof.id DESC LIMIT 1) AS latest_proof_submitted_on
+                ORDER BY proof.id DESC LIMIT 1) AS latest_proof_submitted_on,
+            (SELECT proof.payment_reference FROM SUBSCRIPTION_PAYMENT_PROOFS proof
+                WHERE proof.tenant_id = ts.tenant_id AND proof.subscription_id = ts.id AND proof.status = 'A'
+                ORDER BY proof.id DESC LIMIT 1) AS latest_payment_reference,
+            (SELECT COUNT(*) FROM SUBSCRIPTION_PAYMENT_PROOFS proof
+                WHERE proof.tenant_id = ts.tenant_id AND proof.subscription_id = ts.id AND proof.status = 'A') AS proof_count,
+            (SELECT h.reviewed_on FROM TENANT_SUBSCRIPTION_REVIEW_HISTORY h
+                WHERE h.tenant_id = ts.tenant_id AND h.subscription_id = ts.id AND h.status = 'A'
+                ORDER BY h.reviewed_on DESC, h.id DESC LIMIT 1) AS latest_reviewed_on
             FROM TENANT_SUBSCRIPTIONS ts
             INNER JOIN PLANS p ON p.id = ts.plan_id AND p.status = 'A'
             LEFT JOIN TENANT_SUBSCRIPTION_PAYMENT_INSTRUCTIONS instructions
@@ -182,10 +307,16 @@ final readonly class SubscriptionDao
                 ELSE ts.subscription_status 
             END AS subscription_status,
             ts.starts_on, ts.ends_on, ts.renewal_due_on,
-            ts.amount, ts.currency, ts.approved_by, ts.approved_on, ts.rejection_reason, ts.created_on, ts.bcn,
+            ts.amount, ts.currency, ts.approved_by, ts.approved_on, ts.approval_reason, ts.rejection_reason, ts.created_on, ts.updated_on, ts.bcn,
             instructions.config_version AS payment_qr_version, instructions.payee_name AS payment_payee_name,
             instructions.upi_id AS payment_upi_id, instructions.qr_file_path AS payment_qr_file_path,
-            instructions.payment_instructions
+            instructions.payment_instructions,
+            (SELECT proof.review_status FROM SUBSCRIPTION_PAYMENT_PROOFS proof
+                WHERE proof.tenant_id = ts.tenant_id AND proof.subscription_id = ts.id AND proof.status = 'A'
+                ORDER BY proof.id DESC LIMIT 1) AS latest_proof_review_status,
+            (SELECT proof.payment_reference FROM SUBSCRIPTION_PAYMENT_PROOFS proof
+                WHERE proof.tenant_id = ts.tenant_id AND proof.subscription_id = ts.id AND proof.status = 'A'
+                ORDER BY proof.id DESC LIMIT 1) AS latest_payment_reference
             FROM TENANT_SUBSCRIPTIONS ts
             INNER JOIN PLANS p ON p.id = ts.plan_id AND p.status = 'A'
             LEFT JOIN TENANT_SUBSCRIPTION_PAYMENT_INSTRUCTIONS instructions
@@ -206,12 +337,22 @@ final readonly class SubscriptionDao
             [':tenant_id' => $tenantId, ':subscription_id' => $subscriptionId], 'getSubscriptionProofs');
     }
 
+    public function getSubscriptionReviewHistory(ConnectionInterface $db, int $tenantId, int $subscriptionId): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        return $this->many($db, "SELECT id, payment_proof_id, decision, review_reason, reviewed_on
+            FROM TENANT_SUBSCRIPTION_REVIEW_HISTORY
+            WHERE tenant_id = :tenant_id AND subscription_id = :subscription_id AND status = 'A'
+            ORDER BY reviewed_on DESC, id DESC",
+            [':tenant_id' => $tenantId, ':subscription_id' => $subscriptionId], 'getSubscriptionReviewHistory');
+    }
+
     public function cancelPendingSubscription(ConnectionInterface $db, int $tenantId, int $subscriptionId, int $userId): array
     {
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
         try {
             $affected = $db->createCommand("UPDATE TENANT_SUBSCRIPTIONS
-                SET subscription_status = 'CANCELLED', status = 'I', updated_by = :user_id, updated_on = CURRENT_TIMESTAMP
+                SET subscription_status = 'CANCELLED', updated_by = :user_id, updated_on = CURRENT_TIMESTAMP
                 WHERE id = :subscription_id AND tenant_id = :tenant_id
                     AND subscription_status = 'PENDING' AND status = 'A'",
                 [':user_id' => $userId, ':subscription_id' => $subscriptionId, ':tenant_id' => $tenantId])->execute();
@@ -219,6 +360,11 @@ final readonly class SubscriptionDao
                 $resArr['msgArr'][] = 'Pending subscription could not be cancelled or was already processed.';
                 return $resArr;
             }
+            $db->createCommand("UPDATE SUBSCRIPTION_PAYMENT_PROOFS
+                SET review_status = 'CANCELLED', updated_by = :user_id, updated_on = CURRENT_TIMESTAMP
+                WHERE tenant_id = :tenant_id AND subscription_id = :subscription_id
+                    AND review_status = 'PENDING' AND status = 'A'",
+                [':user_id' => $userId, ':tenant_id' => $tenantId, ':subscription_id' => $subscriptionId])->execute();
             $resArr['status'] = 'SUCCESS';
             $resArr['data'] = ['subscription_id' => $subscriptionId, 'subscription_status' => 'CANCELLED'];
         } catch (Throwable $exception) {

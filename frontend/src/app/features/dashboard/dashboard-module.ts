@@ -7,6 +7,7 @@ import {
   computed,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -14,12 +15,14 @@ import { filter, firstValueFrom } from 'rxjs';
 import { API_BASE_URL } from '../../core/config/api-base-url';
 import { S3UploadService } from '../../core/storage/s3-upload.service';
 import { AuthService } from '../../core/auth/auth.service';
+import { ConfirmationService, NotificationService } from '../../core/notifications';
 import { WorkspaceContextService } from '../../core/workspace/workspace-context.service';
 import {
   hasActiveEntitlement,
   hasWorkspacePermission,
 } from '../../core/workspace/workspace-access';
 import { WorkspaceDrawer } from '../../shared/workspace-drawer/workspace-drawer';
+import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 import { BusinessProfileModule } from './components/business-profile-module/business-profile-module';
 import { StorefrontModule } from './components/storefront-module/storefront-module';
 import {
@@ -27,7 +30,6 @@ import {
   WorkspaceRecordCardModel,
 } from './components/workspace-records-module/workspace-records-module';
 import { PersonalAccountModule } from './components/personal-account-module/personal-account-module';
-import { SubscriptionPlansModule } from './components/subscription-plans-module/subscription-plans-module';
 import { PromotionComposerModule } from './components/promotion-composer-module/promotion-composer-module';
 import { PlatformAnalyticsModule } from './components/platform-analytics-module/platform-analytics-module';
 import {
@@ -40,6 +42,9 @@ import {
 } from './components/workspace-summary-module/workspace-summary-module';
 import { PaymentQrSettingsModule } from './components/payment-qr-settings-module/payment-qr-settings-module';
 import { AdminPanComplianceComponent } from './components/admin-pan-compliance/admin-pan-compliance';
+import { AdminBusinessManagementComponent } from './components/admin-business-management/admin-business-management';
+import { AdminSubscriptionReviewComponent } from './components/admin-subscription-review/admin-subscription-review';
+import { BusinessSubscriptionManagement } from '../business-subscriptions/business-subscription-management';
 import { PlatformCategoriesModule } from './components/platform-categories-module/platform-categories-module';
 import { PersonalAddressesModule } from './components/personal-addresses-module/personal-addresses-module';
 
@@ -103,15 +108,18 @@ const ACTION_PERMISSION_CODES: Record<string, string> = {
     StorefrontModule,
     WorkspaceRecordsModule,
     PersonalAccountModule,
-    SubscriptionPlansModule,
     PromotionComposerModule,
     PlatformAnalyticsModule,
     ModerationHistoryModule,
     WorkspaceSummaryModule,
     PaymentQrSettingsModule,
     AdminPanComplianceComponent,
+    AdminBusinessManagementComponent,
+    AdminSubscriptionReviewComponent,
+    BusinessSubscriptionManagement,
     PlatformCategoriesModule,
     PersonalAddressesModule,
+    StatusBadgeComponent,
   ],
   templateUrl: './dashboard-module.html',
   styleUrl: './dashboard-module.scss',
@@ -126,6 +134,9 @@ export class DashboardModule implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   readonly section = signal('profile');
+  readonly ownerSubscriptionModule = viewChild(BusinessSubscriptionManagement);
+  readonly adminBusinessModule = viewChild(AdminBusinessManagementComponent);
+  readonly adminSubscriptionModule = viewChild(AdminSubscriptionReviewComponent);
   readonly loading = signal(false);
   readonly busy = signal(false);
   readonly activeTenantId = this.workspace.activeTenantId;
@@ -136,6 +147,8 @@ export class DashboardModule implements OnInit {
   readonly userBusinesses = computed(() => this.workspace.tenants());
   readonly error = signal('');
   readonly notice = signal('');
+  private readonly notifications = inject(NotificationService);
+  private readonly confirmation = inject(ConfirmationService);
   readonly unsupported = signal('');
   readonly unsupportedTitle = signal('This section is not available');
   readonly items = signal<DataRecord[]>([]);
@@ -228,11 +241,15 @@ export class DashboardModule implements OnInit {
         merged['approval_status'] = merged['approval_status'] ?? b['approval_status'];
         merged['business_name'] = merged['business_name'] ?? b['business_name'];
         merged['business_slug'] = merged['business_slug'] ?? b['business_slug'];
+        merged['logo_url'] = merged['logo_url'] ?? b['logo_url'];
+        merged['cover_image_url'] = merged['cover_image_url'] ?? b['cover_image_url'];
       }
       return merged;
     }
     return null;
   });
+  readonly lightboxMedia = signal<{ url: string; caption: string } | null>(null);
+  readonly brokenImages = signal<Record<string, boolean>>({});
   readonly selectedProofForPreview = signal<DataRecord | null>(null);
   readonly showReceiptPreviewDrawer = signal(false);
   readonly showReplyDrawer = signal(false);
@@ -552,8 +569,9 @@ export class DashboardModule implements OnInit {
       description: 'Review platform accounts and suspend or restore eligible users.',
     },
     'business-approval': {
-      title: 'Business approvals',
-      description: 'Review pending business applications and process approval decisions.',
+      title: 'Business management',
+      description:
+        'View all registered businesses, review pending applications, and manage active or terminated business workspaces.',
     },
     'subscription-approval': {
       title: 'Business onboarding reviews',
@@ -826,23 +844,8 @@ export class DashboardModule implements OnInit {
             return this.setUnsupported(
               'Open Business Workspace to review plans and subscriptions.',
             );
-          {
-            const [plans, subscriptions] = await Promise.all([
-              this.request<{ items?: DataRecord[] }>(
-                '/api/v1/subscriptions/plans/list',
-                'subscriptionParam',
-                'listActivePlans',
-              ),
-              this.request<ListResult>(
-                '/api/v1/subscriptions/application/list',
-                'subscriptionParam',
-                'listApplicationSubscriptions',
-                pageData,
-              ),
-            ]);
-            this.plans.set(plans.items ?? []);
-            this.setListResult(subscriptions);
-          }
+          this.setListResult({ items: [] });
+          void this.ownerSubscriptionModule()?.load();
           break;
         case 'analytics':
           if (tenantId)
@@ -902,38 +905,13 @@ export class DashboardModule implements OnInit {
           break;
         }
         case 'business-approval': {
-          const data = await this.request<ListResult>(
-            '/api/v1/admin/businesses/pending/list',
-            'adminParam',
-            'listPendingBusinesses',
-            { page: this.currentPage(), page_size: this.pageSize() },
-          );
-          this.setListResult(data);
+          this.setListResult({ items: [] });
+          void this.adminBusinessModule()?.loadList();
           break;
         }
         case 'subscription-approval': {
-          const [pending, active] = await Promise.all([
-            this.request<ListResult>(
-              '/api/v1/admin/subscriptions/pending/list',
-              'adminParam',
-              'listPendingSubscriptions',
-              { page: 1, page_size: 50 },
-            ),
-            this.request<ListResult>(
-              '/api/v1/admin/subscriptions/active/list',
-              'adminParam',
-              'listActiveSubscriptions',
-              { page: 1, page_size: 50 },
-            ),
-          ]);
-          const combined = [...(pending.items ?? []), ...(active.items ?? [])];
-          const start = (this.currentPage() - 1) * this.pageSize();
-          this.setListResult({
-            items: combined.slice(start, start + this.pageSize()),
-            pagination: {
-              total: combined.length,
-            },
-          });
+          this.setListResult({ items: [] });
+          void this.adminSubscriptionModule()?.loadList();
           break;
         }
         case 'subscription-plans': {
@@ -1050,6 +1028,8 @@ export class DashboardModule implements OnInit {
           'enquiries',
           'payments',
           'members',
+          'promotions',
+          'moderation',
         ].includes(this.section()) ||
         (this.section() === 'subscriptions' && this.activeTenantId() !== null),
       showSubscriptionReview: this.section() === 'subscription-approval',
@@ -1150,17 +1130,23 @@ export class DashboardModule implements OnInit {
   private isInternalField(key: string): boolean {
     return (
       /^(?:id|.*_id|id_.*|uuid|.*_uuid)$/i.test(key) ||
-      /^(?:created_by|updated_by|deleted_by|bcn|password_hash|access_token|refresh_token|authorization|raw_payload)$/i.test(
+      /^(?:created_by|updated_by|deleted_by|reviewed_by|uploaded_by|received_by|changed_by|responded_by|resolved_by|approved_by|rejected_by|is_deleted|deleted_on|bcn|password_hash|access_token|refresh_token|authorization|raw_payload)$/i.test(
         key,
       ) ||
-      /(?:password|token|secret|credential|authorization|hash|raw_payload)/i.test(key)
+      /(?:password|token|secret|credential|authorization|hash|raw_payload|_path|object_key|s3_key)/i.test(
+        key,
+      )
     );
   }
 
   recordEntries(item: DataRecord): Array<{ key: string; value: unknown }> {
     return Object.entries(item)
       .filter(
-        ([key, value]) => !this.isInternalField(key) && value !== null && typeof value !== 'object',
+        ([key, value]) =>
+          !this.isInternalField(key) &&
+          !(key === 'status' && typeof value === 'string' && /^[AID]$/.test(value)) &&
+          value !== null &&
+          typeof value !== 'object',
       )
       .slice(0, 8)
       .map(([key, value]) => ({ key, value }));
@@ -1361,13 +1347,21 @@ export class DashboardModule implements OnInit {
         this.error.set('');
         this.showReplyDrawer.set(true);
         return;
-      case 'close-enquiry':
-        if (!window.confirm('Close this enquiry?')) return;
+      case 'close-enquiry': {
+        const confirmed = await this.confirmation.confirm({
+          type: 'warning',
+          title: 'Close Enquiry',
+          message: 'Close this customer enquiry?',
+          consequences: 'Customers will no longer be able to add replies to a closed enquiry.',
+          confirmText: 'Close Enquiry',
+        });
+        if (!confirmed.confirmed) return;
         path = '/api/v1/enquiries/tenant/close';
         key = 'enquiryParam';
         actionType = 'closeEnquiry';
         data = { tenant_id: tenantId, enquiry_id: id };
         break;
+      }
       case 'publish-promotion':
       case 'unpublish-promotion':
         path =
@@ -1401,24 +1395,29 @@ export class DashboardModule implements OnInit {
       case 'change-member-role':
         this.openChangeRoleDrawer(item);
         return;
-      case 'remove-member':
-        if (
-          !window.confirm(
-            `Are you sure you want to remove ${this.recordTitle(item)} from this workspace?`,
-          )
-        )
-          return;
+      case 'remove-member': {
+        const confirmed = await this.confirmation.confirm({
+          type: 'destructive',
+          title: 'Remove Team Member',
+          message: `Are you sure you want to remove ${this.recordTitle(item)} from this workspace?`,
+          consequences: 'They will immediately lose access to this business workspace.',
+          confirmText: 'Remove Member',
+        });
+        if (!confirmed.confirmed) return;
         path = '/api/v1/tenants/members/remove';
         key = 'tenantParam';
         actionType = 'removeTenantMember';
         data = { tenant_id: tenantId, user_id: Number(item['user_id'] ?? item['id']) };
         break;
-      case 'renew-subscription':
-        path = '/api/v1/subscriptions/application/renewal/request';
-        key = 'subscriptionParam';
-        actionType = 'requestApplicationSubscriptionRenewal';
-        data = { tenant_id: tenantId, subscription_id: id };
-        break;
+      }
+      case 'renew-subscription': {
+        const ownerModule = this.ownerSubscriptionModule();
+        const activeSub = ownerModule?.activeSubscription() ?? ownerModule?.expiredSubscription();
+        if (ownerModule && activeSub) {
+          ownerModule.openRenewalDrawer(activeSub);
+        }
+        return;
+      }
       case 'approve-subscription':
       case 'reject-subscription':
         this.openDecisionDrawer(action, item);
@@ -1948,12 +1947,16 @@ export class DashboardModule implements OnInit {
       actionType = 'rejectBusiness';
       data = { business_id: Number(item['business_id'] ?? item['id']), reason };
     } else if (kind === 'approve-subscription') {
+      if (!reason) {
+        this.error.set('An approval reason or verification comment is required.');
+        return;
+      }
       path = '/api/v1/admin/subscriptions/approve';
       actionType = 'approveSubscription';
       data = {
         subscription_id: Number(item['subscription_id'] ?? item['id']),
+        reason,
         ...(this.decisionEndsOn() ? { ends_on: this.decisionEndsOn().replace('T', ' ') + ':00' } : {}),
-        ...(reason ? { reason } : {}),
       };
     } else if (kind === 'reject-subscription') {
       if (!reason) {
@@ -2154,6 +2157,14 @@ export class DashboardModule implements OnInit {
     } else if (section === 'members') {
       this.recordDetail.set(item);
       this.recordDetailTitle.set('Team member details');
+      return;
+    } else if (section === 'promotions') {
+      this.recordDetail.set(item);
+      this.recordDetailTitle.set('Promotional post details');
+      return;
+    } else if (section === 'moderation') {
+      this.recordDetail.set(item);
+      this.recordDetailTitle.set('Moderation report details');
       return;
     } else {
       return;
@@ -2671,44 +2682,16 @@ export class DashboardModule implements OnInit {
 
   async requestPlan(plan: DataRecord): Promise<void> {
     const planId = this.recordId(plan, 'plan_id');
-    const tenantId = this.workspace.activeTenantId();
-    const activeSubscription = this.items().find(
-      (item) => String(item['subscription_status'] ?? '').toUpperCase() === 'ACTIVE',
-    );
-    const subscriptionId = activeSubscription
-      ? this.recordId(activeSubscription, 'subscription_id')
-      : 0;
-    if (
-      !planId ||
-      !tenantId ||
-      !subscriptionId ||
-      !this.canManageOwnedSubscription() ||
-      this.busy()
-    ) {
-      this.error.set(
-        'An active subscription and business-owner access are required to request a plan upgrade.',
-      );
+    const ownerModule = this.ownerSubscriptionModule();
+    if (!planId || !this.canManageOwnedSubscription() || !ownerModule) {
+      this.error.set('Business-owner access is required to select or upgrade a subscription plan.');
       return;
     }
-    this.pendingPlanId.set(planId);
-    this.busy.set(true);
-    this.error.set('');
-    try {
-      await this.request(
-        '/api/v1/subscriptions/application/upgrade/request',
-        'subscriptionParam',
-        'requestApplicationSubscriptionUpgrade',
-        { tenant_id: tenantId, subscription_id: subscriptionId, plan_id: planId },
-      );
-      this.notice.set(
-        'Your upgrade request and payment instructions are ready. Upload the receipt to submit it for review.',
-      );
-      await this.load();
-    } catch (error) {
-      this.error.set(this.auth.errorMessage(error));
-    } finally {
-      this.pendingPlanId.set(null);
-      this.busy.set(false);
+    const matching = ownerModule.plans().find((p) => p.id === planId);
+    if (matching) {
+      ownerModule.openUpgradeDrawer(matching);
+    } else {
+      ownerModule.openUpgradeSelectionDrawer();
     }
   }
 
@@ -2724,14 +2707,89 @@ export class DashboardModule implements OnInit {
   asUrl(value: unknown): string {
     return typeof value === 'string' ? value : String(value ?? '');
   }
-  asArray(value: unknown): any[] {
-    return Array.isArray(value) ? value : [];
+  asArray(value: unknown): DataRecord[] {
+    return Array.isArray(value) ? (value as DataRecord[]) : [];
+  }
+  detailEntityOf(detail: DataRecord): DataRecord {
+    const nested = detail['order'] ?? detail['enquiry'] ?? detail['payment'] ?? detail['user'];
+    return nested && typeof nested === 'object' && !Array.isArray(nested)
+      ? (nested as DataRecord)
+      : detail;
+  }
+  displayText(value: unknown, fallback = 'Not provided'): string {
+    if (value === null || value === undefined || value === '') return fallback;
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+    if (typeof value === 'object') return fallback;
+    const str = String(value).trim();
+    return str ? str : fallback;
+  }
+  hasDisplayValue(value: unknown): boolean {
+    if (value === null || value === undefined || value === '') return false;
+    if (typeof value === 'object') return false;
+    return String(value).trim() !== '';
+  }
+  formatCurrency(amount: unknown, currency: unknown = 'INR'): string {
+    if (amount === null || amount === undefined || amount === '') return 'Not available';
+    const num = Number(amount);
+    const code = typeof currency === 'string' && currency.trim() ? currency.trim().toUpperCase() : 'INR';
+    if (!Number.isFinite(num)) return `${code} ${String(amount)}`;
+    try {
+      return new Intl.NumberFormat('en-IN', {
+        style: 'currency',
+        currency: code === '₹' ? 'INR' : code,
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(num);
+    } catch {
+      return `${code} ${num.toFixed(2)}`;
+    }
+  }
+  formatDateDisplay(value: unknown, fallback = 'Not available'): string {
+    if (value === null || value === undefined || value === '') return fallback;
+    const raw = String(value).trim();
+    if (!raw) return fallback;
+    const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(raw) ? raw.replace(' ', 'T') : raw;
+    const parsed = new Date(normalized);
+    if (Number.isNaN(parsed.getTime())) return raw;
+    return parsed.toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }
+  isPdfUrl(value: unknown): boolean {
+    if (typeof value !== 'string' || !value) return false;
+    return value.split('?')[0].toLowerCase().endsWith('.pdf');
+  }
+  isImageUrl(value: unknown): boolean {
+    if (typeof value !== 'string' || !value) return false;
+    const clean = value.split('?')[0].toLowerCase();
+    return /\.(jpg|jpeg|png|webp|gif|svg|avif)$/.test(clean) || (!clean.endsWith('.pdf') && !clean.endsWith('.mp4') && !clean.endsWith('.webm') && !clean.endsWith('.mp3'));
+  }
+  markBrokenImage(url: unknown): void {
+    const key = this.asUrl(url);
+    if (!key) return;
+    this.brokenImages.update((prev) => ({ ...prev, [key]: true }));
+  }
+  isImageBroken(url: unknown): boolean {
+    const key = this.asUrl(url);
+    return !key || Boolean(this.brokenImages()[key]);
+  }
+  openLightbox(url: unknown, caption = 'Image preview'): void {
+    const cleanUrl = this.asUrl(url).trim();
+    if (!cleanUrl || this.isImageBroken(cleanUrl)) return;
+    this.lightboxMedia.set({ url: cleanUrl, caption });
+  }
+  closeLightbox(): void {
+    this.lightboxMedia.set(null);
   }
   formatValue(value: unknown): string {
-    if (value === null || value === undefined || value === '') return '—';
+    if (value === null || value === undefined || value === '') return 'Not provided';
     if (typeof value === 'boolean') return value ? 'Yes' : 'No';
     if (typeof value === 'string' && /^\d{4}-\d\d-\d\d/.test(value))
-      return new Date(value).toLocaleString();
+      return this.formatDateDisplay(value);
     return String(value);
   }
   statusClass(status: string): string {

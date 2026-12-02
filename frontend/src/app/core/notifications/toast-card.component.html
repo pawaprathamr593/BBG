@@ -1,0 +1,124 @@
+<article
+  class="bbg-toast"
+  [class.bbg-toast--success]="toast().type === 'success'"
+  [class.bbg-toast--error]="toast().type === 'error'"
+  [class.bbg-toast--warning]="toast().type === 'warning'"
+  [class.bbg-toast--info]="toast().type === 'info'"
+  [class.bbg-toast--collapsed]="toast().collapsed"
+  [class.bbg-toast--leaving]="toast().leaving"
+  [attr.role]="ariaRole()"
+  [attr.aria-live]="livePoliteness()"
+  aria-atomic="true"
+  (mouseenter)="hoverChanged.emit({ id: toast().id, hovering: true })"
+  (mouseleave)="hoverChanged.emit({ id: toast().id, hovering: false })"
+>
+  <span class="bbg-toast__accent" aria-hidden="true"></span>
+
+  <div class="bbg-toast__row">
+    <div class="bbg-toast__icon" aria-hidden="true">
+      @switch (toast().type) {
+        @case ('success') {
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9.5"></circle>
+            <path d="m8.5 12.2 2.4 2.4 4.8-5"></path>
+          </svg>
+        }
+        @case ('error') {
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9.5"></circle>
+            <path d="m9.5 9.5 5 5M14.5 9.5l-5 5"></path>
+          </svg>
+        }
+        @case ('warning') {
+          <svg viewBox="0 0 24 24">
+            <path d="M12 3.5 21 19.5H3L12 3.5Z"></path>
+            <path d="M12 10v4.5M12 17h.01"></path>
+          </svg>
+        }
+        @case ('info') {
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9.5"></circle>
+            <path d="M12 11v5M12 8h.01"></path>
+          </svg>
+        }
+      }
+    </div>
+
+    <div class="bbg-toast__content">
+      <div class="bbg-toast__title-line">
+        <strong class="bbg-toast__title">{{ toast().title }}</strong>
+        @if (toast().paused) {
+          <span class="bbg-toast__paused-pill">Paused</span>
+        }
+      </div>
+
+      @if (!toast().collapsed) {
+        <p class="bbg-toast__message">{{ toast().message }}</p>
+        @if (toast().action; as action) {
+          <button type="button" class="bbg-toast__action" (click)="onActionClick()">
+            {{ action.label }}
+          </button>
+        }
+      }
+    </div>
+
+    <div class="bbg-toast__controls">
+      <button
+        type="button"
+        class="bbg-toast__ctrl-btn"
+        (click)="togglePauseRequested.emit(toast().id)"
+        [attr.aria-label]="toast().paused ? 'Resume notification timer' : 'Pause notification timer'"
+        [attr.aria-pressed]="toast().paused"
+        [title]="toast().paused ? 'Resume' : 'Pause'"
+      >
+        @if (toast().paused) {
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 5.5v13l10-6.5-10-6.5Z"></path>
+          </svg>
+        } @else {
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8.5 5.5v13M15.5 5.5v13"></path>
+          </svg>
+        }
+      </button>
+
+      <button
+        type="button"
+        class="bbg-toast__ctrl-btn"
+        (click)="toggleCollapseRequested.emit(toast().id)"
+        [attr.aria-label]="toast().collapsed ? 'Expand notification' : 'Collapse notification'"
+        [attr.aria-expanded]="!toast().collapsed"
+        [title]="toast().collapsed ? 'Expand' : 'Collapse'"
+      >
+        @if (toast().collapsed) {
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 9 6 6 6-6"></path>
+          </svg>
+        } @else {
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m18 15-6-6-6 6"></path>
+          </svg>
+        }
+      </button>
+
+      <button
+        type="button"
+        class="bbg-toast__ctrl-btn"
+        (click)="dismissRequested.emit(toast().id)"
+        aria-label="Dismiss notification"
+        title="Dismiss"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6.5 6.5 11 11M17.5 6.5l-11 11"></path>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="bbg-toast__progress-track" aria-hidden="true">
+    <div
+      class="bbg-toast__progress-bar"
+      [style.width.%]="toast().progressPercent"
+    ></div>
+  </div>
+</article>

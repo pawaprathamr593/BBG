@@ -81,9 +81,9 @@ button:disabled {
   margin: 0;
 }
 .state-panel.error {
-  border-color: #e7c1bd;
-  background: #fff0ee;
-  color: #b34840;
+  border-color: color-mix(in srgb, var(--bbg-danger) 35%, transparent);
+  background: var(--bbg-danger-soft);
+  color: var(--bbg-danger);
 }
 .spinner {
   width: 22px;
@@ -395,11 +395,11 @@ button:disabled {
   gap: 4px;
   padding: 3px 8px;
   border-radius: 999px;
-  background: color-mix(in srgb, #f59e0b 20%, var(--surface-card));
-  color: #d97706;
+  background: var(--bbg-warning-soft);
+  color: var(--bbg-warning);
   font-size: 0.68rem;
   font-weight: 700;
-  border: 1px solid color-mix(in srgb, #f59e0b 40%, transparent);
+  border: 1px solid color-mix(in srgb, var(--bbg-warning) 35%, transparent);
 }
 .btn-make-primary {
   padding: 3px 8px;
@@ -479,16 +479,17 @@ button:disabled {
 }
 .modal-backdrop {
   position: fixed;
-  inset: 0;
+  inset: var(--bbg-header-height, 56px) 0 0 0;
   z-index: 1000;
   display: grid;
   place-items: center;
   padding: 18px;
   background: var(--bbg-surface-overlay, rgba(15, 23, 42, 0.6));
+  animation: bbg-backdrop-fade 0.2s ease-out;
 }
 .product-modal {
   width: min(720px, 100%);
-  max-height: min(90vh, 900px);
+  max-height: calc(100dvh - var(--bbg-header-height, 56px) - 36px);
   overflow: auto;
   padding: 24px;
   background: var(--surface-card);
@@ -693,8 +694,8 @@ button:disabled {
   transition: all 0.12s ease;
 
   &:hover {
-    color: var(--bbg-status-error, #b34840);
-    background: #fff0ee;
+    color: var(--bbg-danger);
+    background: var(--bbg-danger-soft);
   }
 }
 .category-empty {

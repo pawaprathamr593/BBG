@@ -12,6 +12,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthService } from '../../core/auth/auth.service';
+import { ConfirmationService, NotificationService } from '../../core/notifications';
 import { WorkspaceContextService } from '../../core/workspace/workspace-context.service';
 import {
   hasActiveEntitlement,
@@ -103,6 +104,8 @@ export class Catalogue implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly workspace = inject(WorkspaceContextService);
   private readonly api = inject(CatalogueApiService);
+  private readonly notifications = inject(NotificationService);
+  private readonly confirmation = inject(ConfirmationService);
 
   readonly tenantId = this.workspace.activeTenantId;
   readonly permissions = this.workspace.permissions;
@@ -308,6 +311,12 @@ export class Catalogue implements OnInit {
 
   readonly showForm = signal(false);
   readonly showCategoryForm = signal(false);
+  readonly detailProduct = signal<CatalogueProduct | null>(null);
+  readonly detailMedia = signal<ProductMedia[]>([]);
+  readonly detailMediaLoading = signal(false);
+  readonly activeDetailImageUrl = signal('');
+  readonly brokenMediaUrls = signal<Record<string, boolean>>({});
+  readonly lightboxMedia = signal<{ url: string; caption: string } | null>(null);
   readonly editingId = signal<number | null>(null);
   private readonly mediaPreviewUrls = new Map<File, string>();
   form = emptyProduct();
@@ -455,6 +464,97 @@ export class Catalogue implements OnInit {
     this.showCategoryForm.set(false);
   }
 
+  viewProduct(product: CatalogueProduct): void {
+    this.detailProduct.set(product);
+    this.detailMedia.set([]);
+    this.activeDetailImageUrl.set(
+      product.primary_image_url && !this.failedImages().has(product.id)
+        ? product.primary_image_url
+        : '',
+    );
+    const tenantId = this.tenantId();
+    if (!tenantId) return;
+    this.detailMediaLoading.set(true);
+    this.api
+      .listProductMedia(tenantId, product.id)
+      .then((items) => {
+        if (this.detailProduct()?.id !== product.id) return;
+        this.detailMedia.set(items);
+        const primaryImg =
+          items.find((m) => m.media_type === 'IMAGE' && m.is_primary === 1 && m.url) ??
+          items.find((m) => m.media_type === 'IMAGE' && m.url);
+        if (primaryImg?.url && !this.activeDetailImageUrl()) {
+          this.activeDetailImageUrl.set(primaryImg.url);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.detailProduct()?.id === product.id) {
+          this.detailMediaLoading.set(false);
+        }
+      });
+  }
+
+  closeDetailDrawer(): void {
+    this.detailProduct.set(null);
+    this.detailMedia.set([]);
+    this.activeDetailImageUrl.set('');
+  }
+
+  editFromDetail(): void {
+    const product = this.detailProduct();
+    if (!product || !this.canUpdate()) return;
+    this.closeDetailDrawer();
+    this.edit(product);
+  }
+
+  detailImageItems(): ProductMedia[] {
+    return this.detailMedia().filter(
+      (m) => m.media_type === 'IMAGE' && Boolean(m.url) && !this.isMediaBroken(m.url),
+    );
+  }
+
+  detailAttachmentItems(): ProductMedia[] {
+    return this.detailMedia().filter((m) => m.media_type !== 'IMAGE' && Boolean(m.url));
+  }
+
+  selectDetailImage(url: string | null | undefined): void {
+    if (url && !this.isMediaBroken(url)) {
+      this.activeDetailImageUrl.set(url);
+    }
+  }
+
+  markMediaBroken(url: string | null | undefined): void {
+    if (!url) return;
+    this.brokenMediaUrls.update((prev) => ({ ...prev, [url]: true }));
+    if (this.activeDetailImageUrl() === url) {
+      const fallback = this.detailMedia().find(
+        (m) => m.media_type === 'IMAGE' && m.url && m.url !== url && !this.brokenMediaUrls()[m.url],
+      );
+      this.activeDetailImageUrl.set(fallback?.url ?? '');
+    }
+  }
+
+  isMediaBroken(url: string | null | undefined): boolean {
+    return !url || Boolean(this.brokenMediaUrls()[url]);
+  }
+
+  openLightbox(url: string | null | undefined, caption = 'Product image'): void {
+    if (!url || this.isMediaBroken(url)) return;
+    this.lightboxMedia.set({ url, caption });
+  }
+
+  closeLightbox(): void {
+    this.lightboxMedia.set(null);
+  }
+
+  unitLabelFor(product: CatalogueProduct): string {
+    const unit = this.units().find((u) => u.id === product.base_unit_id);
+    if (unit) return `${unit.unit_name} (${unit.unit_symbol})`;
+    if (product.unit_symbol) return product.unit_symbol;
+    return 'Not specified';
+  }
+
   private clearSelectedMedia(): void {
     for (const url of this.mediaPreviewUrls.values()) URL.revokeObjectURL(url);
     this.mediaPreviewUrls.clear();
@@ -572,14 +672,14 @@ export class Catalogue implements OnInit {
   async removeExistingMedia(media: ProductMedia): Promise<void> {
     const tenantId = this.tenantId();
     const productId = this.editingId();
-    if (
-      !tenantId ||
-      !productId ||
-      !this.canUpdate() ||
-      this.mediaBusy() ||
-      !window.confirm(`Remove "${media.original_file_name}"?`)
-    )
-      return;
+    if (!tenantId || !productId || !this.canUpdate() || this.mediaBusy()) return;
+    const confirmed = await this.confirmation.confirm({
+      type: 'destructive',
+      title: 'Remove Media',
+      message: `Remove "${media.original_file_name}" from this product?`,
+      confirmText: 'Remove',
+    });
+    if (!confirmed.confirmed) return;
     this.mediaBusy.set(true);
     this.mediaError.set('');
     try {
@@ -588,8 +688,11 @@ export class Catalogue implements OnInit {
       if (media.is_primary === 1 && !this.existingMedia().some((m) => m.is_primary === 1)) {
         this.stagedPrimaryIndex.set(0);
       }
+      this.notifications.success('Media attachment removed.');
     } catch (error) {
-      this.mediaError.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.mediaError.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.mediaBusy.set(false);
     }
@@ -678,11 +781,15 @@ export class Catalogue implements OnInit {
       }
       this.showForm.set(false);
       this.clearSelectedMedia();
-      this.notice.set(editingId ? 'Product and media updated.' : 'Product created as a draft.');
+      const msg = editingId ? 'Product updated successfully.' : 'Product created successfully.';
+      this.notice.set(msg);
+      this.notifications.success(msg);
       await this.loadProducts();
     } catch (error) {
-      this.formError.set(this.auth.errorMessage(error));
-      this.mediaError.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.formError.set(msg);
+      this.mediaError.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.mediaBusy.set(false);
       this.mediaUploadProgress.set(0);
@@ -692,18 +799,24 @@ export class Catalogue implements OnInit {
 
   async removeProduct(product: CatalogueProduct): Promise<void> {
     const tenantId = this.tenantId();
-    if (
-      !tenantId ||
-      !this.canDelete() ||
-      !window.confirm(`Delete "${product.product_name}" from this catalogue?`)
-    )
-      return;
+    if (!tenantId || !this.canDelete()) return;
+    const confirmed = await this.confirmation.confirm({
+      type: 'destructive',
+      title: 'Delete Product',
+      message: `Delete "${product.product_name}" from this catalogue?`,
+      consequences: 'This product will be moved to deleted status and hidden from your storefront.',
+      confirmText: 'Delete Product',
+    });
+    if (!confirmed.confirmed) return;
     try {
       await this.api.deleteProduct(tenantId, product.id);
       this.notice.set('Product moved to deleted status.');
+      this.notifications.success('Product deleted successfully.');
       await this.loadProducts();
     } catch (error) {
-      this.error.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.error.set(msg);
+      this.notifications.error(msg);
     }
   }
 
@@ -720,8 +833,11 @@ export class Catalogue implements OnInit {
       this.showCategoryForm.set(false);
       this.categories.set(await this.api.listCategories(tenantId));
       this.notice.set('Category added.');
+      this.notifications.success('Category added successfully.');
     } catch (error) {
-      this.error.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.error.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.savingCategory.set(false);
     }
@@ -729,18 +845,23 @@ export class Catalogue implements OnInit {
 
   async removeCategory(category: CatalogueCategory): Promise<void> {
     const tenantId = this.tenantId();
-    if (
-      !tenantId ||
-      !this.canDelete() ||
-      !window.confirm(`Delete category "${category.category_name}"?`)
-    )
-      return;
+    if (!tenantId || !this.canDelete()) return;
+    const confirmed = await this.confirmation.confirm({
+      type: 'destructive',
+      title: 'Delete Category',
+      message: `Delete category "${category.category_name}"?`,
+      confirmText: 'Delete Category',
+    });
+    if (!confirmed.confirmed) return;
     try {
       await this.api.deleteCategory(tenantId, category.id);
       this.categories.set(await this.api.listCategories(tenantId));
       this.notice.set('Category deleted.');
+      this.notifications.success('Category deleted.');
     } catch (error) {
-      this.error.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.error.set(msg);
+      this.notifications.error(msg);
     }
   }
 }

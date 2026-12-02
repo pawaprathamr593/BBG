@@ -6,8 +6,8 @@
   [attr.aria-expanded]="open()"
   (click)="toggle()"
 >
-  @if (auth.user()?.profile_image; as image) {
-    <img [src]="image" alt="" />
+  @if (auth.user()?.profile_image && !avatarBroken()) {
+    <img [src]="auth.user()!.profile_image!" alt="" (error)="avatarBroken.set(true)" />
   } @else {
     <span>{{ initials() }}</span>
   }
@@ -23,8 +23,13 @@
 >
   <div class="profile-drawer-content">
     <section class="profile-summary">
-      @if (auth.user()?.profile_image; as image) {
-        <img class="profile-avatar" [src]="image" alt="" />
+      @if (auth.user()?.profile_image && !avatarBroken()) {
+        <img
+          class="profile-avatar"
+          [src]="auth.user()!.profile_image!"
+          alt=""
+          (error)="avatarBroken.set(true)"
+        />
       } @else {
         <span class="profile-avatar profile-initials">{{ initials() }}</span>
       }

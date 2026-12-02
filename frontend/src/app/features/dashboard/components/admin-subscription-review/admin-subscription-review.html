@@ -1,0 +1,798 @@
+<section class="admin-sub-review" aria-labelledby="admin-sub-review-heading">
+  @if (error()) {
+    <div class="admin-notice error" role="alert">
+      <span aria-hidden="true">⚠️</span>
+      <span>{{ error() }}</span>
+    </div>
+  }
+  @if (notice()) {
+    <div class="admin-notice success" role="status" aria-live="polite">
+      <span aria-hidden="true">✓</span>
+      <span>{{ notice() }}</span>
+    </div>
+  }
+
+  <!-- STATUS TABS -->
+  <div class="status-tabs" role="tablist" aria-label="Filter subscriptions by status">
+    @for (tab of statusTabs; track tab.value) {
+      <button
+        type="button"
+        role="tab"
+        class="status-tab"
+        [class.active]="statusFilter() === tab.value"
+        [attr.aria-selected]="statusFilter() === tab.value"
+        (click)="selectStatusTab(tab.value)"
+      >
+        {{ tab.label }}
+      </button>
+    }
+  </div>
+
+  <!-- FILTER BAR -->
+  <form class="filter-bar" (submit)="$event.preventDefault(); applyFilters()">
+    <div class="filter-grid">
+      <label class="filter-field">
+        <span>Business / Owner / BCN</span>
+        <input
+          type="search"
+          [value]="searchFilter()"
+          (input)="onSearchInput($event)"
+          placeholder="Search business, owner or BCN…"
+        />
+      </label>
+
+      <label class="filter-field">
+        <span>Workspace / Tenant Code</span>
+        <input
+          type="text"
+          [value]="tenantFilter()"
+          (input)="onTenantInput($event)"
+          placeholder="e.g. TEN-..."
+        />
+      </label>
+
+      <label class="filter-field">
+        <span>Subscription Plan</span>
+        <select [value]="planFilter()" (change)="onPlanChange($event)">
+          <option [value]="0">All Plans</option>
+          @for (plan of plans(); track plan.id) {
+            <option [value]="plan.id">{{ plan.plan_name }} ({{ plan.billing_cycle }})</option>
+          }
+        </select>
+      </label>
+
+      <label class="filter-field">
+        <span>Submitted From</span>
+        <input
+          type="date"
+          [value]="submittedFrom()"
+          (change)="onDateFilterChange('submittedFrom', $event)"
+        />
+      </label>
+
+      <label class="filter-field">
+        <span>Submitted To</span>
+        <input
+          type="date"
+          [value]="submittedTo()"
+          (change)="onDateFilterChange('submittedTo', $event)"
+        />
+      </label>
+
+      <label class="filter-field">
+        <span>Reviewed From</span>
+        <input
+          type="date"
+          [value]="reviewedFrom()"
+          (change)="onDateFilterChange('reviewedFrom', $event)"
+        />
+      </label>
+
+      <label class="filter-field">
+        <span>Reviewed To</span>
+        <input
+          type="date"
+          [value]="reviewedTo()"
+          (change)="onDateFilterChange('reviewedTo', $event)"
+        />
+      </label>
+    </div>
+
+    <div class="filter-actions">
+      <button type="submit" class="btn-primary-sm" [disabled]="loading()">Apply Filters</button>
+      <button type="button" class="btn-outline-sm" (click)="resetFilters()" [disabled]="loading()">
+        Reset
+      </button>
+    </div>
+  </form>
+
+  <!-- LISTING -->
+  @if (loading()) {
+    <div class="loading-box" role="status">
+      <span class="spinner"></span>
+      <span>Loading subscription requests…</span>
+    </div>
+  } @else if (!items().length) {
+    <app-empty-state
+      title="No subscription records found"
+      description="No subscription requests match the current filter criteria."
+    />
+  } @else {
+    <div class="table-wrapper">
+      <table class="sub-table" id="admin-sub-review-heading">
+        <thead>
+          <tr>
+            <th>Request</th>
+            <th>Business &amp; Tenant</th>
+            <th>Plan &amp; Action</th>
+            <th>Proofs / Attachments</th>
+            <th>Dates</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of items(); track item.subscription_id) {
+            <tr>
+              <td>
+                <span class="action-type-tag">{{ item.request_type }}</span>
+                @if (isResubmission(item)) {
+                  <span class="resubmitted-pill">RESUBMITTED</span>
+                }
+                @if (item.bcn) {
+                  <div class="bcn-cell">
+                    <app-bcn-badge [bcn]="item.bcn" />
+                  </div>
+                }
+              </td>
+              <td>
+                <div class="cell-primary">{{ item.business_name }}</div>
+                <div class="cell-sub">
+                  {{ item.tenant_code }}
+                  @if (item.owner_name) {
+                    · {{ item.owner_name }}
+                  }
+                </div>
+              </td>
+              <td>
+                <div class="cell-primary">{{ item.plan_name }}</div>
+                <div class="cell-sub">
+                  {{ item.currency }} {{ item.amount }} / {{ item.billing_cycle }} ·
+                  <span class="action-type-tag">{{ item.request_type }}</span>
+                </div>
+              </td>
+              <td>
+                <div class="cell-primary">{{ item.proof_count }} owner receipt(s)</div>
+                <div class="cell-sub">
+                  @if (item.payment_reference) {
+                    Ref: {{ item.payment_reference }} ·
+                  }
+                  {{ item.attachment_count }} admin file(s)
+                </div>
+              </td>
+              <td>
+                <div class="cell-sub">
+                  Submitted: {{ item.submitted_on || item.created_on }}
+                </div>
+                @if (item.reviewed_on) {
+                  <div class="cell-sub">Reviewed: {{ item.reviewed_on }}</div>
+                }
+              </td>
+              <td>
+                <app-status-badge [status]="item.subscription_status" size="sm" />
+                @if (item.subscription_status === 'REJECTED' && item.rejection_reason) {
+                  <div class="cell-rejection-hint" [title]="item.rejection_reason">
+                    {{ item.rejection_reason }}
+                  </div>
+                }
+              </td>
+              <td>
+                <button
+                  type="button"
+                  class="btn-review-open"
+                  (click)="openReview(item.subscription_id)"
+                >
+                  Open Review
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <div class="pagination-bar">
+      <app-pagination
+        [currentPage]="currentPage()"
+        [totalItems]="totalItems()"
+        [pageSize]="pageSize()"
+        (pageChange)="onPageChange($event)"
+      />
+    </div>
+  }
+
+  <!-- STRUCTURED ADMIN SUBSCRIPTION REVIEW DRAWER -->
+  @if (drawerOpen()) {
+    <div class="review-backdrop" (click)="closeReviewDrawer()" aria-hidden="true"></div>
+    <aside
+      class="review-drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="admin-review-drawer-title"
+    >
+      <header class="review-drawer-header">
+        <div>
+          <p class="eyebrow">PLATFORM ADMIN SUBSCRIPTION REVIEW</p>
+          <h2 id="admin-review-drawer-title">
+            @if (detail(); as d) {
+              {{ d.subscription.business_name || d.subscription.tenant_name }} — {{ d.subscription.plan_name }}
+            } @else {
+              Subscription Request Review
+            }
+          </h2>
+        </div>
+        <button
+          type="button"
+          class="btn-close-drawer"
+          (click)="closeReviewDrawer()"
+          [disabled]="submittingDecision() || uploadingAttachment()"
+          aria-label="Close review drawer"
+        >
+          ✕
+        </button>
+      </header>
+
+      @if (detailError()) {
+        <div class="admin-notice error drawer-scoped" role="alert">
+          <span aria-hidden="true">⚠️</span>
+          <span>{{ detailError() }}</span>
+        </div>
+      }
+      @if (detailNotice()) {
+        <div class="admin-notice success drawer-scoped" role="status">
+          <span aria-hidden="true">✓</span>
+          <span>{{ detailNotice() }}</span>
+        </div>
+      }
+
+      <div class="review-drawer-body">
+        @if (detailLoading()) {
+          <div class="loading-box" role="status">
+            <span class="spinner"></span>
+            <span>Loading full subscription, proofs, attachments, and review history…</span>
+          </div>
+        } @else if (detail(); as d) {
+          <!-- RESUBMISSION BANNER -->
+          @if (isResubmittedRecord()) {
+            <div class="resubmission-banner" role="status">
+              <strong>Resubmitted Request</strong>
+              <p>
+                This request includes a revised submission after an earlier rejection. All previous
+                payment proofs and rejection reasons are preserved below.
+              </p>
+            </div>
+          }
+
+          <!-- 1. BUSINESS & OWNER DETAILS -->
+          <section class="review-panel">
+            <h3>Business &amp; Owner Details</h3>
+            <div class="detail-grid">
+              <div>
+                <span>Business Name</span>
+                <strong>{{ d.subscription.business_name || d.subscription.tenant_name }}</strong>
+              </div>
+              <div>
+                <span>Workspace Code</span>
+                <strong>{{ d.subscription.tenant_code || 'Not assigned' }}</strong>
+              </div>
+              <div>
+                <span>Business Owner</span>
+                <strong>{{ d.subscription.owner_name || 'Not provided' }}</strong>
+              </div>
+              <div>
+                <span>Owner Contact</span>
+                <strong>
+                  {{ d.subscription.owner_email || 'Not provided' }}
+                  @if (d.subscription.owner_mobile) {
+                    · {{ d.subscription.owner_mobile }}
+                  }
+                </strong>
+              </div>
+              <div>
+                <span>Business Email &amp; Phone</span>
+                <strong>
+                  {{ d.subscription.business_email || 'Not provided' }} · {{ d.subscription.business_phone || 'Not provided' }}
+                </strong>
+              </div>
+              <div>
+                <span>Premises Location</span>
+                <strong>
+                  {{ d.subscription.address_line_1 || 'Not provided' }}
+                  @if (d.subscription.city) {
+                    , {{ d.subscription.city }}
+                  }
+                  @if (d.subscription.state) {
+                    , {{ d.subscription.state }}
+                  }
+                </strong>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. SUBSCRIPTION DETAILS & LINEAGE COMPARISON -->
+          <section class="review-panel">
+            <div class="panel-header-row">
+              <h3>Subscription Request Details</h3>
+              <div class="badge-group">
+                <span class="action-type-tag">{{ d.subscription.request_type }}</span>
+                <app-status-badge [status]="d.subscription.subscription_status" size="sm" />
+              </div>
+            </div>
+
+            <div class="comparison-cards">
+              @if (d.current_subscription; as curr) {
+                <div class="comparison-card muted">
+                  <span class="comp-kicker">CURRENT / PREVIOUS SUBSCRIPTION</span>
+                  <strong>{{ curr.plan_name }} ({{ curr.plan_code }})</strong>
+                  <span>{{ curr.currency }} {{ curr.amount }} / {{ curr.billing_cycle }}</span>
+                  <span>Status: {{ curr.subscription_status }}</span>
+                  @if (curr.ends_on) {
+                    <span>Valid until: {{ curr.ends_on }}</span>
+                  }
+                  @if (curr.bcn) {
+                    <span>BCN: {{ curr.bcn }}</span>
+                  }
+                </div>
+              }
+              <div class="comparison-card highlighted">
+                <span class="comp-kicker">REQUESTED SUBSCRIPTION</span>
+                <strong>{{ d.subscription.plan_name }} ({{ d.subscription.plan_code }})</strong>
+                <span>{{ d.subscription.currency }} {{ d.subscription.amount }} / {{ d.subscription.billing_cycle }}</span>
+                <span>Submitted: {{ d.subscription.created_on }}</span>
+                @if (d.subscription.starts_on && d.subscription.ends_on) {
+                  <span>Validity: {{ d.subscription.starts_on }} → {{ d.subscription.ends_on }}</span>
+                }
+                @if (d.subscription.bcn) {
+                  <span>BCN: {{ d.subscription.bcn }}</span>
+                }
+              </div>
+            </div>
+
+            @if (d.subscription.rejection_reason) {
+              <div class="reason-callout rejected">
+                <strong>Current Rejection Reason:</strong> {{ d.subscription.rejection_reason }}
+              </div>
+            }
+            @if (d.subscription.approval_reason) {
+              <div class="reason-callout approved">
+                <strong>Approval Verification Note:</strong> {{ d.subscription.approval_reason }}
+              </div>
+            }
+          </section>
+
+          <!-- 3. OWNER PAYMENT INFORMATION & SUBMITTED RECEIPTS -->
+          <section class="review-panel">
+            <h3>Owner Payment Information &amp; Receipts ({{ d.proofs.length }})</h3>
+            <div class="detail-grid compact">
+              <div>
+                <span>Captured Payee</span>
+                <strong>{{ d.subscription.payment_payee_name || '—' }}</strong>
+              </div>
+              <div>
+                <span>Captured UPI ID</span>
+                <strong>{{ d.subscription.payment_upi_id || '—' }}</strong>
+              </div>
+              <div>
+                <span>Payment Amount</span>
+                <strong>{{ d.subscription.currency }} {{ d.subscription.amount }}</strong>
+              </div>
+            </div>
+
+            @if (d.proofs.length) {
+              <div class="artifact-list">
+                @for (proof of d.proofs; track proof.id; let pIdx = $index) {
+                  <div class="artifact-card" [class.latest-item]="pIdx === 0">
+                    <div class="artifact-info">
+                      <div class="artifact-title-row">
+                        <strong>
+                          {{ pIdx === 0 ? 'Latest Owner Receipt' : 'Earlier Owner Receipt' }}
+                        </strong>
+                        <app-status-badge [status]="proof.review_status" size="sm" />
+                      </div>
+                      <span class="artifact-meta">
+                        UTR / Ref: <strong>{{ proof.payment_reference || 'Not provided' }}</strong> ·
+                        Submitted: {{ proof.submitted_on || 'Not recorded' }}
+                      </span>
+                      @if (proof.review_notes) {
+                        <span class="artifact-note">Review Note: {{ proof.review_notes }}</span>
+                      }
+                    </div>
+                    @if (proof.proof_file_url) {
+                      <div class="artifact-actions">
+                        <button
+                          type="button"
+                          class="btn-outline-sm"
+                          (click)="
+                            openFilePreview(
+                              proof.proof_file_url,
+                              pIdx === 0 ? 'Latest Owner Payment Receipt' : 'Earlier Owner Payment Receipt'
+                            )
+                          "
+                        >
+                          Preview
+                        </button>
+                        <a
+                          class="btn-link-sm"
+                          [href]="proof.proof_file_url"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Open / Download ↗
+                        </a>
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+            } @else {
+              <p class="muted-empty">No owner payment proofs have been submitted for this request.</p>
+            }
+          </section>
+
+          <!-- 4. ADMIN SUPPORTING ATTACHMENTS (SEPARATE FROM OWNER PROOFS) -->
+          <section class="review-panel">
+            <div class="panel-header-row">
+              <div>
+                <h3>Admin Supporting Review Attachments ({{ d.attachments.length }})</h3>
+                <p class="panel-sub">
+                  Internal verification screenshots or documents uploaded by Platform Admins. Kept
+                  separate from owner-submitted payment receipts.
+                </p>
+              </div>
+            </div>
+
+            @if (d.attachments.length) {
+              <div class="artifact-list">
+                @for (att of d.attachments; track att.id) {
+                  <div class="artifact-card admin-attachment">
+                    <div class="artifact-info">
+                      <div class="artifact-title-row">
+                        <strong>📎 {{ att.original_file_name }}</strong>
+                        <span class="size-tag">{{ formatBytes(att.file_size_bytes) }}</span>
+                      </div>
+                      <span class="artifact-meta">
+                        Uploaded by {{ att.uploader_name || 'Platform Administrator' }} ·
+                        {{ att.uploaded_on }}
+                      </span>
+                      @if (att.attachment_note) {
+                        <span class="artifact-note">Note: {{ att.attachment_note }}</span>
+                      }
+                    </div>
+                    @if (att.file_url) {
+                      <div class="artifact-actions">
+                        <button
+                          type="button"
+                          class="btn-outline-sm"
+                          (click)="openFilePreview(att.file_url, att.original_file_name)"
+                        >
+                          Preview
+                        </button>
+                        <a
+                          class="btn-link-sm"
+                          [href]="att.file_url"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Download ↗
+                        </a>
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+            } @else {
+              <p class="muted-empty">No admin supporting attachments uploaded yet.</p>
+            }
+
+            @if (canApprove()) {
+              <div class="attachment-upload-box">
+                <h4>Upload Supporting Review Attachment</h4>
+                <div class="upload-row">
+                  <label class="file-picker-label" for="admin-standalone-attachment-input">
+                    <span>
+                      {{
+                        attachmentFile()
+                          ? 'Selected: ' + attachmentFile()!.name
+                          : 'Choose JPG, PNG, WebP, or PDF (Max 10 MB)'
+                      }}
+                    </span>
+                    <input
+                      id="admin-standalone-attachment-input"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
+                      (change)="onAttachmentFileSelected($event)"
+                      [disabled]="uploadingAttachment()"
+                    />
+                  </label>
+                  @if (attachmentFile()) {
+                    <button
+                      type="button"
+                      class="btn-outline-sm"
+                      (click)="resetAttachmentState()"
+                      [disabled]="uploadingAttachment()"
+                    >
+                      Remove
+                    </button>
+                  }
+                </div>
+                @if (attachmentPreviewUrl(); as prevUrl) {
+                  <img
+                    class="inline-thumb"
+                    [src]="prevUrl"
+                    alt="Selected admin attachment preview"
+                  />
+                }
+                <div class="upload-note-row">
+                  <input
+                    type="text"
+                    [value]="attachmentNote()"
+                    (input)="onAttachmentNoteInput($event)"
+                    maxlength="500"
+                    placeholder="Optional note describing this verification document…"
+                    aria-label="Attachment note"
+                    [disabled]="uploadingAttachment()"
+                  />
+                  <button
+                    type="button"
+                    class="btn-primary-sm"
+                    (click)="uploadSupportingAttachment()"
+                    [disabled]="uploadingAttachment() || !attachmentFile()"
+                  >
+                    {{ uploadingAttachment() ? 'Uploading…' : 'Upload Attachment' }}
+                  </button>
+                </div>
+              </div>
+            }
+          </section>
+
+          <!-- 5. IMMUTABLE REVIEW HISTORY -->
+          <section class="review-panel">
+            <h3>Review &amp; Audit History ({{ d.review_history.length }})</h3>
+            @if (d.review_history.length) {
+              <div class="history-timeline">
+                @for (entry of d.review_history; track entry.id) {
+                  <div class="timeline-entry">
+                    <div class="timeline-head">
+                      <app-status-badge [status]="entry.decision" size="sm" />
+                      <span class="timeline-meta">
+                        {{ entry.reviewer_name || 'Platform Administrator' }}
+                        · {{ entry.reviewed_on }}
+                      </span>
+                    </div>
+                    <p class="timeline-reason">
+                      {{ entry.review_reason || 'No comment recorded.' }}
+                    </p>
+                    @if (entry.attachments && entry.attachments.length) {
+                      <div class="timeline-attachments">
+                        @for (att of entry.attachments; track att.id) {
+                          @if (att.file_url) {
+                            <a
+                              class="btn-link-sm"
+                              [href]="att.file_url"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              📎 {{ att.original_file_name }} ↗
+                            </a>
+                          }
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+            } @else {
+              <p class="muted-empty">No review decisions recorded yet.</p>
+            }
+          </section>
+
+          <!-- 6. ADMIN APPROVAL / REJECTION DECISION PANEL -->
+          @if (isPendingRecord() && canApprove()) {
+            <section class="review-panel decision-panel">
+              <div class="decision-mode-tabs">
+                <button
+                  type="button"
+                  class="mode-btn approve"
+                  [class.selected]="decisionMode() === 'approve'"
+                  (click)="switchDecisionMode('approve')"
+                  [disabled]="submittingDecision()"
+                >
+                  ✓ Approve Subscription
+                </button>
+                <button
+                  type="button"
+                  class="mode-btn reject"
+                  [class.selected]="decisionMode() === 'reject'"
+                  (click)="switchDecisionMode('reject')"
+                  [disabled]="submittingDecision()"
+                >
+                  ✕ Reject Subscription
+                </button>
+              </div>
+
+              @if (decisionMode() === 'approve') {
+                <label class="form-field" for="admin-approve-ends-on">
+                  <span>Subscription Ends On (Calculated from {{ d.subscription.billing_cycle }} cycle)</span>
+                  <input
+                    id="admin-approve-ends-on"
+                    type="datetime-local"
+                    [value]="decisionEndsOn()"
+                    (input)="onDecisionEndsOnInput($event)"
+                    [disabled]="submittingDecision()"
+                  />
+                </label>
+              }
+
+              <label class="form-field" for="admin-decision-reason">
+                <span>
+                  {{
+                    decisionMode() === 'approve'
+                      ? 'Approval Reason / Verification Comment *'
+                      : 'Rejection Reason (Visible to Business Owner) *'
+                  }}
+                </span>
+                <textarea
+                  id="admin-decision-reason"
+                  rows="3"
+                  maxlength="500"
+                  [value]="decisionReason()"
+                  (input)="onDecisionReasonInput($event)"
+                  [placeholder]="
+                    decisionMode() === 'approve'
+                      ? 'e.g. Verified UTR against BBG bank statement and confirmed amount.'
+                      : 'Explain clearly why the payment receipt could not be verified so the owner can resubmit.'
+                  "
+                  [disabled]="submittingDecision()"
+                  required
+                ></textarea>
+              </label>
+
+              <div class="form-field">
+                <span>Optional Supporting Attachment for This Decision</span>
+                <div class="upload-row">
+                  <label class="file-picker-label" for="admin-decision-attachment-input">
+                    <span>
+                      {{
+                        decisionAttachmentFile()
+                          ? 'Attached: ' + decisionAttachmentFile()!.name
+                          : 'Attach verification image or PDF (Optional)'
+                      }}
+                    </span>
+                    <input
+                      id="admin-decision-attachment-input"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
+                      (change)="onDecisionAttachmentSelected($event)"
+                      [disabled]="submittingDecision()"
+                    />
+                  </label>
+                  @if (decisionAttachmentFile()) {
+                    <button
+                      type="button"
+                      class="btn-outline-sm"
+                      (click)="clearDecisionAttachment()"
+                      [disabled]="submittingDecision()"
+                    >
+                      Remove
+                    </button>
+                  }
+                </div>
+                @if (decisionAttachmentPreviewUrl(); as decPrev) {
+                  <img class="inline-thumb" [src]="decPrev" alt="Decision attachment preview" />
+                }
+                @if (decisionAttachmentFile()) {
+                  <input
+                    type="text"
+                    [value]="decisionAttachmentNote()"
+                    (input)="onDecisionAttachmentNoteInput($event)"
+                    maxlength="500"
+                    placeholder="Optional note for this attachment…"
+                    aria-label="Decision attachment note"
+                    [disabled]="submittingDecision()"
+                  />
+                }
+              </div>
+
+              @if (!awaitingDecisionConfirm()) {
+                <div class="decision-submit-row">
+                  <button
+                    type="button"
+                    [class]="decisionMode() === 'approve' ? 'btn-approve-main' : 'btn-reject-main'"
+                    (click)="requestDecisionConfirmation()"
+                    [disabled]="submittingDecision()"
+                  >
+                    {{
+                      decisionMode() === 'approve'
+                        ? 'Review & Confirm Approval →'
+                        : 'Review & Confirm Rejection →'
+                    }}
+                  </button>
+                </div>
+              } @else {
+                <div class="confirm-decision-box" role="alert">
+                  <strong>
+                    {{
+                      decisionMode() === 'approve'
+                        ? 'Confirm Final Subscription Approval?'
+                        : 'Confirm Subscription Rejection?'
+                    }}
+                  </strong>
+                  <p>
+                    @if (decisionMode() === 'approve') {
+                      Approving will activate {{ d.subscription.plan_name }} for {{
+                        d.subscription.business_name || d.subscription.tenant_name
+                      }}, allocate a BCN, and replace any previous active subscription safely.
+                    } @else {
+                      Rejecting will mark this {{ d.subscription.plan_name }} request as REJECTED and display
+                      your reason to the business owner for resubmission.
+                    }
+                  </p>
+                  <div class="confirm-actions">
+                    <button
+                      type="button"
+                      [class]="
+                        decisionMode() === 'approve' ? 'btn-approve-main' : 'btn-reject-main'
+                      "
+                      (click)="executeConfirmedDecision()"
+                      [disabled]="submittingDecision()"
+                    >
+                      {{
+                        submittingDecision()
+                          ? 'Processing…'
+                          : decisionMode() === 'approve'
+                            ? 'Confirm & Approve Subscription'
+                            : 'Confirm & Reject Subscription'
+                      }}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-outline-sm"
+                      (click)="cancelDecisionConfirmation()"
+                      [disabled]="submittingDecision()"
+                    >
+                      Back
+                    </button>
+                  </div>
+                </div>
+              }
+            </section>
+          }
+        }
+      </div>
+    </aside>
+  }
+
+  <!-- DOCUMENT / IMAGE PREVIEW MODAL -->
+  @if (previewUrl(); as url) {
+    <div class="preview-modal-backdrop" (click)="closeFilePreview()" role="dialog" aria-modal="true">
+      <div class="preview-modal-box" (click)="$event.stopPropagation()">
+        <div class="preview-modal-head">
+          <strong>{{ previewTitle() }}</strong>
+          <div class="preview-modal-actions">
+            <a [href]="url" target="_blank" rel="noopener noreferrer" class="btn-link-sm">
+              Open in New Tab ↗
+            </a>
+            <button type="button" class="btn-outline-sm" (click)="closeFilePreview()">Close</button>
+          </div>
+        </div>
+        <div class="preview-modal-body">
+          @if (isImageUrl(url)) {
+            <img [src]="url" [alt]="previewTitle()" />
+          } @else {
+            <iframe [src]="url" [title]="previewTitle()"></iframe>
+          }
+        </div>
+      </div>
+    </div>
+  }
+</section>

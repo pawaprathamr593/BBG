@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
+import { NotificationService } from '../../core/notifications';
 import {
   EligibleTenantUser,
   TenantManagementApiService,
@@ -30,6 +31,7 @@ export class BusinessTeamManagement implements OnInit {
   private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
   private readonly tenantApi = inject(TenantManagementApiService);
+  private readonly notifications = inject(NotificationService);
 
   readonly tenantId = Number(this.route.snapshot.queryParamMap.get('tenant_id') ?? 0);
   readonly members = signal<TenantMember[]>([]);
@@ -108,13 +110,17 @@ export class BusinessTeamManagement implements OnInit {
     this.error.set('');
     try {
       await this.tenantApi.addExistingUser(this.tenantId, user.user_id);
-      this.notice.set('The user was added as a Tenant Order Manager.');
+      const msg = 'The user was added as a Tenant Order Manager.';
+      this.notice.set(msg);
+      this.notifications.success(msg);
       this.searchResults.set([]);
       this.email.set('');
       this.searched.set(false);
       await this.loadMembers();
     } catch (error) {
-      this.error.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.error.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.busy.set(false);
     }
@@ -133,11 +139,14 @@ export class BusinessTeamManagement implements OnInit {
           encodeURIComponent(invitation.invitation_token),
       );
       this.invitationExpiresOn.set(invitation.expires_on);
-      this.notice.set(
-        'Invitation link created. Share it with the invited email address; it expires in seven days.',
-      );
+      const msg =
+        'Invitation link created. Share it with the invited email address; it expires in seven days.';
+      this.notice.set(msg);
+      this.notifications.success(msg);
     } catch (error) {
-      this.error.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.error.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.busy.set(false);
     }
@@ -147,8 +156,11 @@ export class BusinessTeamManagement implements OnInit {
     try {
       await navigator.clipboard.writeText(this.invitationLink());
       this.notice.set('Invitation link copied.');
+      this.notifications.success('Invitation link copied.');
     } catch {
-      this.error.set('Could not copy the invitation link. Select and copy it manually.');
+      const msg = 'Could not copy the invitation link. Select and copy it manually.';
+      this.error.set(msg);
+      this.notifications.error(msg);
     }
   }
 
@@ -170,5 +182,13 @@ export class BusinessTeamManagement implements OnInit {
   openPermissionPanel(member: TenantMember): void {
     this.selectedMember.set(member);
     this.permissionDrawerOpen.set(true);
+  }
+
+  formatRole(raw: string | null | undefined): string {
+    const val = (raw || 'TENANT_ORDER_MANAGER').trim();
+    return val
+      .replace(/_/g, ' ')
+      .toLowerCase()
+      .replace(/\b\w/g, (l) => l.toUpperCase());
   }
 }

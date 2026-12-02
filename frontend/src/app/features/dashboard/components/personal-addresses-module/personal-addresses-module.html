@@ -52,8 +52,11 @@
             <small class="address-mobile">📞 {{ value(address, 'mobile') }}</small>
           }
 
-          @if (canManage()) {
-            <footer class="card-actions">
+          <footer class="card-actions">
+            <button type="button" class="action-btn" (click)="view(address)">
+              View Details
+            </button>
+            @if (canManage()) {
               <button type="button" class="action-btn" (click)="edit(address)" [disabled]="busy()">
                 Edit
               </button>
@@ -75,8 +78,8 @@
               >
                 Delete
               </button>
-            </footer>
-          }
+            }
+          </footer>
         </article>
       }
     </div>
@@ -92,54 +95,120 @@
 </section>
 
 <app-workspace-drawer
+  [open]="detailAddress() !== null"
+  [title]="detailAddress() ? label(detailAddress()!) : 'Address Details'"
+  description="Review recipient and delivery location information."
+  eyebrow="SAVED ADDRESS"
+  [status]="detailAddress() && isDefault(detailAddress()!) ? 'ACTIVE' : ''"
+  (closed)="detailAddress.set(null)"
+>
+  @if (detailAddress(); as addr) {
+    <div class="bbg-detail-stack">
+      <section class="bbg-detail-section">
+        <div class="bbg-detail-section-header">
+          <h3>Recipient &amp; Contact</h3>
+          @if (isDefault(addr)) {
+            <app-status-badge status="active" label="Default Address" size="sm" />
+          }
+        </div>
+        <div class="bbg-detail-grid">
+          <div class="bbg-detail-item">
+            <span class="item-label">Address Label</span>
+            <span class="item-value">{{ label(addr) }}</span>
+          </div>
+          <div class="bbg-detail-item">
+            <span class="item-label">Recipient Name</span>
+            <span class="item-value" [class.is-empty]="!value(addr, 'recipient_name')">
+              {{ value(addr, 'recipient_name') || 'Not provided' }}
+            </span>
+          </div>
+          <div class="bbg-detail-item">
+            <span class="item-label">Contact Mobile</span>
+            <span class="item-value" [class.is-empty]="!value(addr, 'mobile')">
+              {{ value(addr, 'mobile') || 'Not provided' }}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <section class="bbg-detail-section">
+        <div class="bbg-detail-section-header">
+          <h3>Delivery Address</h3>
+        </div>
+        <div class="bbg-detail-address-block">
+          <strong>{{ value(addr, 'address_line_1') || 'Not provided' }}</strong>
+          @if (value(addr, 'address_line_2')) {
+            <span>{{ value(addr, 'address_line_2') }}</span>
+          }
+          <span>
+            {{ value(addr, 'city') || 'City not provided' }}{{ value(addr, 'state') ? ', ' + value(addr, 'state') : '' }}
+            {{ value(addr, 'postal_code') }}
+          </span>
+          <span>Country: {{ value(addr, 'country_code') || 'IN' }}</span>
+        </div>
+      </section>
+    </div>
+  }
+  <footer workspace-drawer-footer>
+    <button type="button" class="bbg-btn-secondary" (click)="detailAddress.set(null)">
+      Close
+    </button>
+    @if (canManage() && detailAddress()) {
+      <button type="button" class="bbg-btn-primary" (click)="editFromDetail()">
+        Edit Address
+      </button>
+    }
+  </footer>
+</app-workspace-drawer>
+
+<app-workspace-drawer
   [open]="drawerOpen()"
   [title]="editingId() === null ? 'Add Address' : 'Edit Address'"
   description="Maintain your saved contact or delivery address."
   eyebrow="ADDRESS BOOK"
   (closed)="drawerOpen.set(false)"
 >
-  <form class="address-form" (ngSubmit)="save()">
-    <label class="form-field">
-      <span class="field-label">Address Label</span>
-      <input
-        type="text"
-        name="addressLabel"
-        [ngModel]="form().address_label"
-        (ngModelChange)="updateField('address_label', $event)"
-        maxlength="80"
-        class="form-input"
-        placeholder="e.g. Home, Office, Warehouse"
-      />
-    </label>
+  <form class="bbg-drawer-form" (ngSubmit)="save()">
+    <div class="bbg-form-grid-2">
+      <label class="bbg-field">
+        <span class="bbg-field-label">Address label <span class="bbg-optional">(Optional)</span></span>
+        <input
+          type="text"
+          name="addressLabel"
+          [ngModel]="form().address_label"
+          (ngModelChange)="updateField('address_label', $event)"
+          maxlength="80"
+          placeholder="e.g. Home, Office, Warehouse"
+        />
+      </label>
 
-    <label class="form-field">
-      <span class="field-label">Recipient Name</span>
+      <label class="bbg-field">
+        <span class="bbg-field-label">Mobile number <span class="bbg-optional">(Optional)</span></span>
+        <input
+          type="tel"
+          name="mobile"
+          [ngModel]="form().mobile"
+          (ngModelChange)="updateField('mobile', $event)"
+          maxlength="30"
+          placeholder="+91 98765 43210"
+        />
+      </label>
+    </div>
+
+    <label class="bbg-field">
+      <span class="bbg-field-label">Recipient name <span class="bbg-optional">(Optional)</span></span>
       <input
         type="text"
         name="recipientName"
         [ngModel]="form().recipient_name"
         (ngModelChange)="updateField('recipient_name', $event)"
         maxlength="180"
-        class="form-input"
         placeholder="Full name of recipient or contact person"
       />
     </label>
 
-    <label class="form-field">
-      <span class="field-label">Mobile Number</span>
-      <input
-        type="tel"
-        name="mobile"
-        [ngModel]="form().mobile"
-        (ngModelChange)="updateField('mobile', $event)"
-        maxlength="30"
-        class="form-input"
-        placeholder="+919876543210"
-      />
-    </label>
-
-    <label class="form-field">
-      <span class="field-label">Address Line 1 <span class="required">*</span></span>
+    <label class="bbg-field">
+      <span class="bbg-field-label">Address line 1 <span class="bbg-required">*</span></span>
       <input
         type="text"
         name="addressLine1"
@@ -147,96 +216,92 @@
         (ngModelChange)="updateField('address_line_1', $event)"
         maxlength="180"
         required
-        class="form-input"
         placeholder="Flat, building or house number, street"
       />
     </label>
 
-    <label class="form-field">
-      <span class="field-label">Address Line 2</span>
+    <label class="bbg-field">
+      <span class="bbg-field-label">Address line 2 <span class="bbg-optional">(Optional)</span></span>
       <input
         type="text"
         name="addressLine2"
         [ngModel]="form().address_line_2"
         (ngModelChange)="updateField('address_line_2', $event)"
         maxlength="180"
-        class="form-input"
-        placeholder="Area, landmark or apartment complex"
+        placeholder="Area, landmark, or apartment complex"
       />
     </label>
 
-    <div class="form-row">
-      <label class="form-field">
-        <span class="field-label">City</span>
+    <div class="bbg-form-grid-2">
+      <label class="bbg-field">
+        <span class="bbg-field-label">City <span class="bbg-optional">(Optional)</span></span>
         <input
           type="text"
           name="city"
           [ngModel]="form().city"
           (ngModelChange)="updateField('city', $event)"
-          class="form-input"
           placeholder="City"
         />
       </label>
-      <label class="form-field">
-        <span class="field-label">State</span>
+      <label class="bbg-field">
+        <span class="bbg-field-label">State <span class="bbg-optional">(Optional)</span></span>
         <input
           type="text"
           name="state"
           [ngModel]="form().state"
           (ngModelChange)="updateField('state', $event)"
-          class="form-input"
           placeholder="State"
         />
       </label>
     </div>
 
-    <div class="form-row">
-      <label class="form-field">
-        <span class="field-label">Postal Code</span>
+    <div class="bbg-form-grid-2">
+      <label class="bbg-field">
+        <span class="bbg-field-label">Postal code <span class="bbg-optional">(Optional)</span></span>
         <input
           type="text"
           name="postalCode"
           [ngModel]="form().postal_code"
           (ngModelChange)="updateField('postal_code', $event)"
-          class="form-input"
           placeholder="PIN / Postal Code"
         />
       </label>
-      <label class="form-field">
-        <span class="field-label">Country Code</span>
+      <label class="bbg-field">
+        <span class="bbg-field-label">Country code</span>
         <input
           type="text"
           name="countryCode"
           [ngModel]="form().country_code"
           (ngModelChange)="updateField('country_code', $event)"
           maxlength="2"
-          class="form-input"
           placeholder="IN"
         />
       </label>
     </div>
 
     @if (editingId() !== null) {
-      <label class="default-toggle-row">
+      <label class="bbg-check-row">
         <input
           type="checkbox"
           [ngModel]="form().is_default"
           (ngModelChange)="updateField('is_default', $event)"
           name="isDefault"
-          class="toggle-checkbox"
         />
-        <span>Set as default address</span>
+        <span class="bbg-check-copy">
+          <strong>Set as default address</strong>
+          <small>Use this location automatically for orders and deliveries</small>
+        </span>
       </label>
     }
 
     @if (error()) {
-      <p class="module-error" role="alert">{{ error() }}</p>
+      <p class="bbg-drawer-alert error" role="alert">{{ error() }}</p>
     }
 
-    <footer class="drawer-footer">
+    <footer class="bbg-drawer-footer">
       <button
         type="button"
-        class="btn-secondary"
+        class="bbg-btn-secondary"
         (click)="drawerOpen.set(false)"
         [disabled]="busy()"
       >
@@ -244,7 +309,7 @@
       </button>
       <button
         type="submit"
-        class="btn-primary"
+        class="bbg-btn-primary"
         [disabled]="busy() || !form().address_line_1.trim()"
       >
         {{ busy() ? 'Saving…' : editingId() === null ? 'Add Address' : 'Save Changes' }}

@@ -378,4 +378,69 @@ describe('Catalogue Component — Sorting, Media & Visual Parity', () => {
       expect(after).toEqual(before);
     });
   });
+
+  describe('Product View Details Drawer & Media Gallery', () => {
+    it('loads product media, switches thumbnails, handles broken images, and hides internal IDs', async () => {
+      mockApi.listProductMedia.mockResolvedValueOnce([
+        {
+          id: 901,
+          product_id: 1,
+          media_type: 'IMAGE',
+          original_file_name: 'front.jpg',
+          mime_type: 'image/jpeg',
+          file_size_bytes: 20480,
+          display_order: 0,
+          is_primary: 1,
+          url: 'https://s3.example.com/zebra.jpg',
+        },
+        {
+          id: 902,
+          product_id: 1,
+          media_type: 'IMAGE',
+          original_file_name: 'side.jpg',
+          mime_type: 'image/jpeg',
+          file_size_bytes: 18400,
+          display_order: 1,
+          is_primary: 0,
+          url: 'https://s3.example.com/zebra-side.jpg',
+        },
+      ]);
+
+      component.viewProduct(sampleProducts[0]);
+      expect(component.detailProduct()?.id).toBe(1);
+      expect(component.activeDetailImageUrl()).toBe('https://s3.example.com/zebra.jpg');
+      expect(mockApi.listProductMedia).toHaveBeenCalledWith(100, 1);
+
+      await Promise.resolve();
+      expect(component.detailImageItems().length).toBe(2);
+
+      component.selectDetailImage('https://s3.example.com/zebra-side.jpg');
+      expect(component.activeDetailImageUrl()).toBe('https://s3.example.com/zebra-side.jpg');
+
+      // Broken image falls back cleanly to remaining valid image
+      component.markMediaBroken('https://s3.example.com/zebra-side.jpg');
+      expect(component.activeDetailImageUrl()).toBe('https://s3.example.com/zebra.jpg');
+      expect(component.detailImageItems().length).toBe(1);
+    });
+
+    it('transitions from View Details drawer directly into Edit Product drawer', () => {
+      mockWorkspace.permissions.mockReturnValue([
+        { scope_type: 'TENANT', permission_code: 'catalogue.view' },
+        { scope_type: 'TENANT', permission_code: 'catalogue.update' },
+      ]);
+      mockWorkspace.activeTenant.mockReturnValue({
+        active_entitlements: 'catalogue.enabled=1',
+      });
+
+      component.viewProduct(sampleProducts[0]);
+      expect(component.detailProduct()).not.toBeNull();
+      expect(component.showForm()).toBe(false);
+
+      component.editFromDetail();
+      expect(component.detailProduct()).toBeNull();
+      expect(component.showForm()).toBe(true);
+      expect(component.editingId()).toBe(1);
+      expect(component.form.product_code).toBe('PRD-10');
+    });
+  });
 });
