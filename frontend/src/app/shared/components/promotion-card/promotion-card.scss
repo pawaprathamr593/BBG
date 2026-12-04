@@ -96,6 +96,23 @@
     outline: none;
     box-shadow: var(--bbg-focus-ring);
   }
+
+  @media (pointer: coarse) {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+.btn-edit-post {
+  background: var(--bbg-surface-subtle);
+  border-color: var(--bbg-border-subtle);
+  color: var(--bbg-text-primary);
+
+  &:hover {
+    background: var(--bbg-brand-primary);
+    border-color: var(--bbg-brand-primary);
+    color: #ffffff;
+  }
 }
 
 .btn-save-post {

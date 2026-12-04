@@ -34,6 +34,7 @@ export class NotificationService {
   private tickerId: ReturnType<typeof setInterval> | null = null;
   private lastTickAt = 0;
   private seq = 0;
+  private readonly recentDedupeTimestamps = new Map<string, number>();
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -86,7 +87,8 @@ export class NotificationService {
         : TOAST_DURATIONS_MS[type];
     const dedupeKey = options.dedupeKey ?? `${type}::${cleanTitle}::${cleanMessage}`;
 
-    // Suppress duplicate active or queued notifications
+    // Suppress duplicate active, queued, or very recently shown identical notifications
+    const now = Date.now();
     const existingVisible = this._visible().find((t) => !t.leaving && t.dedupeKey === dedupeKey);
     if (existingVisible) {
       return existingVisible.id;
@@ -95,6 +97,11 @@ export class NotificationService {
     if (existingQueued) {
       return existingQueued.id;
     }
+    const lastShown = this.recentDedupeTimestamps.get(dedupeKey);
+    if (lastShown !== undefined && now - lastShown < 1200) {
+      return '';
+    }
+    this.recentDedupeTimestamps.set(dedupeKey, now);
 
     const id = `bbg-toast-${++this.seq}`;
     const record: ToastRecord = {
@@ -261,10 +268,17 @@ export class NotificationService {
   private sanitizeMessage(input: string, fallback: string): string {
     const trimmed = String(input ?? '').trim();
     if (!trimmed) return fallback;
-    // Strip bearer tokens, JWTs, or accidental PAN-like patterns if ever leaked into an error string
+    if (/Http failure response for .*: 0 Unknown Error/i.test(trimmed)) {
+      return 'Network connection issue. Please check your connection and try again.';
+    }
+    if (/\b(SQLSTATE\[|PDOException|Stack trace:|Uncaught\s+\w+Exception)\b/i.test(trimmed)) {
+      return fallback;
+    }
+    // Strip bearer tokens, JWTs, or filesystem paths if ever leaked into an error string
     return trimmed
       .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [redacted]')
       .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, '[redacted-token]')
+      .replace(/(?:\/Users\/|\/var\/www\/|\/app\/src\/)[^\s:]+/g, '[internal-path]')
       .slice(0, 320);
   }
 }

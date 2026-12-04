@@ -427,28 +427,28 @@
             <span>{{ commentActionFeedback() }}</span>
           </div>
         }
+        <app-blacklist-summary [items]="commentBlacklist.detectedItems()" />
         @if (commentError()) {
           <div class="composer-error-alert" role="alert">
             <span>{{ commentError() }}</span>
           </div>
         }
         <div class="composer-input-row">
-          <input
-            #commentInput
-            type="text"
+          <app-blacklist-highlight-field
             class="composer-text-input"
             [placeholder]="replyingTo() ? 'Write a reply...' : 'Write a comment...'"
-            aria-label="Write a comment"
-            maxlength="3000"
+            ariaLabel="Write a comment"
+            [maxlength]="3000"
             [disabled]="submittingComment()"
-            [ngModel]="newCommentText()"
-            (ngModelChange)="newCommentText.set($event)"
+            [value]="newCommentText()"
+            [matches]="commentBlacklist.matchesFor('comment_text')"
+            (valueChange)="onCommentBlacklistInput($event)"
             (keydown.enter)="$event.preventDefault(); submitComment($event)"
           />
           <button
             type="button"
             class="btn-send-comment"
-            [disabled]="submittingComment() || !newCommentText().trim()"
+            [disabled]="submittingComment() || commentBlacklist.hasErrors() || !newCommentText().trim()"
             (click)="submitComment($event)"
             aria-label="Post comment"
           >

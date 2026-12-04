@@ -23,6 +23,8 @@ final class DashboardController
         $actions = [
             '/api/v1/dashboard/consumer/summary' => 'getConsumerDashboard',
             '/api/v1/dashboard/entrepreneur/summary' => 'getEntrepreneurDashboard',
+            '/api/v1/dashboard/business/analytics' => 'getBusinessAnalytics',
+            '/api/v1/dashboard/business/analytics/export' => 'exportBusinessAnalytics',
         ];
         $action = $actions[$request->getUri()->getPath()] ?? '';
         if ($action === '') {

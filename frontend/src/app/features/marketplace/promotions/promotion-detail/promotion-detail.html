@@ -138,6 +138,19 @@
             </span>
 
             <div class="utility-actions">
+              @if (canEditPromotion()) {
+                <button
+                  type="button"
+                  class="btn-util-action"
+                  (click)="openPromotionEditor()"
+                  aria-label="Edit promotion"
+                  title="Edit promotion"
+                >
+                  <span aria-hidden="true">✎</span>
+                  <span>Edit promotion</span>
+                </button>
+              }
+
               <button
                 type="button"
                 class="btn-util-action btn-save"
@@ -217,50 +230,6 @@
           }
           @if (shareFeedback()) {
             <div class="feedback-toast" role="status">{{ shareFeedback() }}</div>
-          }
-
-          <!-- Report Form Panel -->
-          @if (reportOpen()) {
-            <div class="report-box" role="region" aria-label="Report promotion">
-              <div class="report-box-header">
-                <strong>Report this promotional post</strong>
-                <button type="button" class="btn-close-box" (click)="closeReportPanel()">×</button>
-              </div>
-              @if (reportError()) {
-                <p class="box-error" role="alert">{{ reportError() }}</p>
-              }
-              <label class="box-field">
-                <span>Reason</span>
-                <select [ngModel]="reportReason()" (ngModelChange)="reportReason.set($event)">
-                  @for (item of reportReasons; track item.value) {
-                    <option [value]="item.value">{{ item.label }}</option>
-                  }
-                </select>
-              </label>
-              <label class="box-field">
-                <span>Additional details</span>
-                <textarea
-                  rows="2"
-                  maxlength="1000"
-                  placeholder="Provide context for moderators..."
-                  [ngModel]="reportDetails()"
-                  (ngModelChange)="reportDetails.set($event)"
-                ></textarea>
-              </label>
-              <div class="box-actions">
-                <button type="button" class="btn-box-cancel" (click)="closeReportPanel()">
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  class="btn-box-submit"
-                  [disabled]="submittingReport()"
-                  (click)="submitReport()"
-                >
-                  {{ submittingReport() ? 'Submitting…' : 'Submit Report' }}
-                </button>
-              </div>
-            </div>
           }
 
           @if (reportFeedback()) {
@@ -396,5 +365,16 @@
         </div>
       </aside>
     </div>
+
+    @if (canEditPromotion()) {
+      <app-promotion-editor-drawer
+        [open]="promotionEditorOpen()"
+        [tenantId]="promo.tenant_id"
+        [promotionId]="promo.id"
+        [canUpdate]="canEditPromotion()"
+        (closed)="closePromotionEditor()"
+        (saved)="onPromotionSaved()"
+      />
+    }
   }
 </main>

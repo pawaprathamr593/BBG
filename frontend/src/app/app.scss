@@ -622,3 +622,34 @@
     border-top: 1px solid #202020;
   }
 }
+
+@media (max-width: 767.98px) {
+  .app-shell:not(.workspace-mode):not(.storefront-mode) {
+    --bbg-filter-fab-bottom: max(86px, calc(env(safe-area-inset-bottom, 0px) + 82px));
+    padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .app-shell:not(.workspace-mode):not(.storefront-mode) .primary-nav > a.nav-link {
+    display: none;
+  }
+
+  .app-shell:not(.workspace-mode):not(.storefront-mode) .topbar-actions .sign-in-link,
+  :host ::ng-deep .app-shell:not(.workspace-mode):not(.storefront-mode) .topbar-actions app-user-profile-drawer .profile-trigger,
+  .app-shell:not(.workspace-mode):not(.storefront-mode) .mobile-nav-actions .nav-sign-in-link {
+    display: none !important;
+  }
+
+  .app-shell:not(.workspace-mode):not(.storefront-mode) .primary-nav .mobile-nav-actions {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+  }
+}
+
+@media (min-width: 420.02px) and (max-width: 767.98px) {
+  .app-shell:not(.workspace-mode):not(.storefront-mode)
+    .topbar:not(:has(.mobile-nav-actions > .nav-install-btn))
+    .menu-toggle {
+    display: none;
+  }
+}

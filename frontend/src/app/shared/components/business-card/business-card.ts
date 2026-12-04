@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import type { BusinessCardModel } from '../../models/marketplace-card.models';
 import { WhatsAppService } from '../../../core/whatsapp/whatsapp.service';
+import { ContentReportModalService } from '../../../features/moderation/services/content-report-modal.service';
 
 export interface BusinessMetricDisplay {
   label: string;
@@ -26,6 +27,7 @@ export interface BusinessMetricDisplay {
 })
 export class BusinessCardComponent {
   private readonly whatsApp = inject(WhatsAppService);
+  private readonly reportModal = inject(ContentReportModalService);
 
   readonly business = input.required<BusinessCardModel>();
   readonly showMetrics = input(false);
@@ -120,6 +122,7 @@ export class BusinessCardComponent {
       biz.whatsapp_number,
       biz.whatsapp_enabled,
       biz.country_code,
+      biz.whatsapp_available,
     );
   });
 
@@ -143,7 +146,19 @@ export class BusinessCardComponent {
   protected onWhatsAppClick(event: Event): void {
     event.stopPropagation();
     const biz = this.business();
-    this.whatsApp.openBusinessEnquiry(biz.business_name, biz.whatsapp_number, biz.country_code);
+    this.whatsApp.initiateBusinessWhatsApp(biz.business_slug, 'marketplace_business_card');
+  }
+
+  protected onReportClick(event: Event): void {
+    event.stopPropagation();
+    const biz = this.business();
+    this.reportModal.open({
+      contentType: 'BUSINESS',
+      contentId: biz.id,
+      contentTitle: biz.business_name,
+      businessName: biz.business_name,
+      preview: biz.business_description ?? null,
+    });
   }
 }
 

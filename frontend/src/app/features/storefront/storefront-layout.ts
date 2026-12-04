@@ -7,6 +7,7 @@ import {
   OnInit,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import {
   ActivatedRoute,
@@ -25,17 +26,23 @@ import { WhatsAppService } from '../../core/whatsapp/whatsapp.service';
 import type { MarketplaceBusinessDetail } from '../../core/marketplace/marketplace-api.service';
 import { StorefrontContextService } from './storefront-context.service';
 import { UserProfileDrawerComponent } from '../../shared/user-profile-drawer/user-profile-drawer';
-
-interface StorefrontNavItem {
-  label: string;
-  commands: Array<string>;
-  exact?: boolean;
-}
+import { NotificationBellComponent } from '../../shared/components/notification-bell/notification-bell.component';
+import {
+  PublicBottomNavComponent,
+  PublicBottomNavItem,
+} from '../../shared/components/public-bottom-nav/public-bottom-nav.component';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-storefront-layout',
-  imports: [RouterLink, RouterLinkActive, RouterOutlet, UserProfileDrawerComponent],
+  imports: [
+    RouterLink,
+    RouterLinkActive,
+    RouterOutlet,
+    UserProfileDrawerComponent,
+    NotificationBellComponent,
+    PublicBottomNavComponent,
+  ],
   providers: [StorefrontContextService],
   templateUrl: './storefront-layout.html',
   styleUrl: './storefront-layout.scss',
@@ -55,20 +62,14 @@ export class StorefrontLayout implements OnInit {
   currentUrl = '';
   readonly menuOpen = signal(false);
   readonly year = new Date().getFullYear();
+  private readonly profileDrawer = viewChild(UserProfileDrawerComponent);
 
   isWhatsAppAvailable(data: MarketplaceBusinessDetail): boolean {
-    const country = data.business.address?.country_code ?? data.business.country_code;
-    return this.whatsApp.isWhatsAppAvailable(
-      data.business.whatsapp_number,
-      data.storefront.whatsapp_enabled,
-      country,
-    );
+    return Boolean(data.storefront.whatsapp_enabled && data.business.whatsapp_available);
   }
 
-  whatsappUrl(data: MarketplaceBusinessDetail): string | null {
-    const name = data.business.business_name || this.brandName;
-    const country = data.business.address?.country_code ?? data.business.country_code;
-    return this.whatsApp.buildBusinessEnquiryUrl(name, data.business.whatsapp_number, country);
+  openWhatsApp(data: MarketplaceBusinessDetail): void {
+    this.whatsApp.initiateBusinessWhatsApp(data.business.business_slug, 'storefront_footer');
   }
 
   get brandName(): string {
@@ -76,19 +77,58 @@ export class StorefrontLayout implements OnInit {
     return detail?.storefront.title || detail?.business.business_name || 'Business storefront';
   }
 
-  get navItems(): StorefrontNavItem[] {
+  get navItems(): PublicBottomNavItem[] {
     const base = ['/store', this.slug];
-    const items: StorefrontNavItem[] = [
-      { label: 'Home', commands: [...base], exact: true },
+    const items: PublicBottomNavItem[] = [
+      { label: 'Home', commands: [...base], icon: 'home', exact: true },
     ];
     if (this.context.detail()?.storefront.catalogue_enabled) {
-      items.push({ label: 'Products', commands: [...base, 'products'] });
+      items.push({ label: 'Products', commands: [...base, 'products'], icon: 'products' });
+    }
+    if (this.context.detail()?.storefront.promotions_enabled) {
+      items.push({ label: 'Promotions', commands: [...base, 'promotions'], icon: 'promotions' });
     }
     items.push(
-      { label: 'About', commands: [...base, 'about'] },
-      { label: 'Contact', commands: [...base, 'contact'] },
+      { label: 'About', commands: [...base, 'about'], icon: 'about' },
+      { label: 'Marketplace', commands: ['/'], icon: 'marketplace', exact: true },
     );
     return items;
+  }
+
+  get mobileBottomNavItems(): PublicBottomNavItem[] {
+    const base = ['/store', this.slug];
+    const items: PublicBottomNavItem[] = [
+      { label: 'Home', commands: [...base], icon: 'home', exact: true },
+    ];
+    if (this.context.detail()?.storefront.catalogue_enabled) {
+      items.push({ label: 'Products', commands: [...base, 'products'], icon: 'products' });
+    }
+    if (this.context.detail()?.storefront.promotions_enabled) {
+      items.push({ label: 'Promotions', commands: [...base, 'promotions'], icon: 'promotions' });
+    }
+    items.push({ label: 'About', commands: [...base, 'about'], icon: 'about' });
+
+    if (this.auth.isAuthenticated()) {
+      items.push({
+        label: 'Profile',
+        icon: 'profile',
+        action: () => this.openProfileDrawer(),
+        active: this.profileDrawer()?.open() ?? false,
+      });
+    } else {
+      items.push({
+        label: 'Profile',
+        commands: [...base, 'login'],
+        queryParams: { returnUrl: this.currentUrl },
+        icon: 'profile',
+      });
+    }
+    return items;
+  }
+
+  openProfileDrawer(): void {
+    this.closeMenu();
+    this.profileDrawer()?.show();
   }
 
   @HostListener('document:keydown.escape')

@@ -1,8 +1,15 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
+import {
+  BlacklistDetectedItem,
+  BlacklistMatchRange,
+} from '../../../../core/blacklist/blacklist.models';
+import { BlacklistHighlightFieldComponent } from '../../../../shared/components/blacklist-highlight-field/blacklist-highlight-field.component';
+import { BlacklistSummaryComponent } from '../../../../shared/components/blacklist-summary/blacklist-summary.component';
 
 @Component({
   selector: 'app-promotion-composer-module',
   standalone: true,
+  imports: [BlacklistHighlightFieldComponent, BlacklistSummaryComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './promotion-composer-module.html',
   styleUrl: './promotion-composer-module.scss',
@@ -20,6 +27,9 @@ export class PromotionComposerModule {
   readonly progress = input(0);
   readonly error = input('');
   readonly canSubmit = input(false);
+  readonly titleMatches = input<BlacklistMatchRange[]>([]);
+  readonly contentMatches = input<BlacklistMatchRange[]>([]);
+  readonly blacklistItems = input<BlacklistDetectedItem[]>([]);
   readonly brokenUrls = signal<Record<string, boolean>>({});
 
   readonly titleInput = output<Event>();
@@ -34,6 +44,14 @@ export class PromotionComposerModule {
   readonly stagedPrimaryChanged = output<number>();
   readonly cancel = output<void>();
   readonly submit = output<void>();
+
+  protected onTitleChange(value: string): void {
+    this.titleInput.emit({ target: { value } } as unknown as Event);
+  }
+
+  protected onContentChange(value: string): void {
+    this.contentInput.emit({ target: { value } } as unknown as Event);
+  }
 
   mediaLabel(mime: string): string {
     return mime.startsWith('image/')

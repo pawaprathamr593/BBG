@@ -6,6 +6,7 @@ namespace App\Services\Implementations;
 
 use App\Dao\TenantDao;
 use App\Services\Interfaces\IAuthServices;
+use App\Services\Interfaces\INotificationServices;
 use App\Services\Interfaces\ITenantServices;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -18,6 +19,7 @@ final readonly class TenantServices implements ITenantServices
         private TenantDao $dao,
         private IAuthServices $authServices,
         private LoggerInterface $logger,
+        private INotificationServices $notificationServices,
     ) {}
 
     public function getTenant(array $tenantParam): array
@@ -272,6 +274,18 @@ final readonly class TenantServices implements ITenantServices
                 return $this->propagateFailure($added, 'TenantServices::addExistingTenantMember');
             }
             $transaction->commit();
+            $this->notificationServices->dispatchEvent([
+                'notification_type' => 'TEAM_MEMBERSHIP',
+                'title' => 'Added to workspace team',
+                'message' => 'You were added to a business workspace with role ' . $roleCode . '.',
+                'tenant_id' => (int) $context['data']['tenant_id'],
+                'actor_user_id' => (int) $context['data']['user_id'],
+                'exclude_user_id' => (int) $context['data']['user_id'],
+                'reference_type' => 'TEAM',
+                'reference_id' => (int) $context['data']['tenant_id'],
+                'route' => '/workspace',
+                'user_ids' => [$userId],
+            ]);
             $added['data']['role_code'] = $roleCode;
             return $added;
         } catch (Throwable $exception) {
@@ -300,6 +314,18 @@ final readonly class TenantServices implements ITenantServices
                 return $this->propagateFailure($removed, 'TenantServices::removeTenantMember');
             }
             $transaction->commit();
+            $this->notificationServices->dispatchEvent([
+                'notification_type' => 'TEAM_MEMBERSHIP',
+                'title' => 'Workspace access updated',
+                'message' => 'Your membership in a business workspace was removed.',
+                'tenant_id' => (int) $context['data']['tenant_id'],
+                'actor_user_id' => (int) $context['data']['user_id'],
+                'exclude_user_id' => (int) $context['data']['user_id'],
+                'reference_type' => 'TEAM',
+                'reference_id' => (int) $context['data']['tenant_id'],
+                'route' => '/workspace',
+                'user_ids' => [$userId],
+            ]);
             return $removed;
         } catch (Throwable $exception) {
             if ($transaction->isActive()) $transaction->rollBack();
@@ -334,6 +360,18 @@ final readonly class TenantServices implements ITenantServices
                 return $this->propagateFailure($updated, 'TenantServices::changeTenantMemberRole');
             }
             $transaction->commit();
+            $this->notificationServices->dispatchEvent([
+                'notification_type' => 'TEAM_MEMBERSHIP',
+                'title' => 'Workspace role updated',
+                'message' => 'Your workspace role was updated to ' . $roleCode . '.',
+                'tenant_id' => (int) $context['data']['tenant_id'],
+                'actor_user_id' => (int) $context['data']['user_id'],
+                'exclude_user_id' => (int) $context['data']['user_id'],
+                'reference_type' => 'TEAM',
+                'reference_id' => (int) $context['data']['tenant_id'],
+                'route' => '/workspace',
+                'user_ids' => [$userId],
+            ]);
             $resArr['status'] = 'SUCCESS';
             $resArr['data'] = ['tenant_id' => (int) $context['data']['tenant_id'], 'user_id' => $userId, 'role_code' => $roleCode];
             return $resArr;
@@ -440,6 +478,18 @@ final readonly class TenantServices implements ITenantServices
                 return $this->propagateFailure($accepted, 'TenantServices::acceptTenantInvitation');
             }
             $transaction->commit();
+            $this->notificationServices->dispatchEvent([
+                'notification_type' => 'TEAM_INVITATION',
+                'title' => 'Team invitation accepted',
+                'message' => 'A team member accepted your workspace invitation.',
+                'tenant_id' => (int) $invitation['data']['tenant_id'],
+                'actor_user_id' => $userId,
+                'exclude_user_id' => $userId,
+                'reference_type' => 'TEAM',
+                'reference_id' => (int) $invitation['data']['tenant_id'],
+                'route' => '/workspace',
+                'tenant_owners' => true,
+            ]);
             $resArr['status'] = 'SUCCESS';
             $resArr['data'] = ['tenant_id' => (int) $invitation['data']['tenant_id'], 'membership_status' => 'ACTIVE'];
             return $resArr;

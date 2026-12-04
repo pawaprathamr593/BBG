@@ -4,6 +4,7 @@ import { PromotionCard } from './promotion-card';
 import type { PromotionCardModel } from '../../models/marketplace-card.models';
 import { EngagementApiService } from '../../../core/engagement/engagement-api.service';
 import { AuthDialogService } from '../../../core/auth/auth-dialog.service';
+import { ContentReportModalService } from '../../../features/moderation/services/content-report-modal.service';
 import { of } from 'rxjs';
 
 describe('PromotionCard', () => {
@@ -58,9 +59,14 @@ describe('PromotionCard', () => {
   };
 
   const mockAuthDialog = {
+    open: vi.fn(),
     requireAuthentication: vi.fn(
       (_prompt: string, _anchor: HTMLElement | null, cb: () => void | Promise<void>) => cb(),
     ),
+  };
+
+  const mockReportModal = {
+    open: vi.fn(),
   };
 
   beforeEach(async () => {
@@ -71,6 +77,7 @@ describe('PromotionCard', () => {
         provideRouter([{ path: 'promotions/:id', component: PromotionCard }]),
         { provide: EngagementApiService, useValue: mockEngagementApi },
         { provide: AuthDialogService, useValue: mockAuthDialog },
+        { provide: ContentReportModalService, useValue: mockReportModal },
       ],
     }).compileComponents();
 
@@ -108,26 +115,18 @@ describe('PromotionCard', () => {
     expect(reportBtn.getAttribute('aria-label')).toContain('Report');
   });
 
-  it('should open report panel and submit report via EngagementApiService', async () => {
+  it('should open centralized report modal instead of expanding inline', async () => {
     const reportBtn = fixture.nativeElement.querySelector('.btn-report-post') as HTMLButtonElement;
     reportBtn.click();
     fixture.detectChanges();
 
-    const panel = fixture.nativeElement.querySelector('.report-post-panel');
-    expect(panel).toBeTruthy();
-
-    const submitBtn = fixture.nativeElement.querySelector(
-      '.btn-report-submit',
-    ) as HTMLButtonElement;
-    submitBtn.click();
-    await fixture.whenStable();
-    fixture.detectChanges();
-
-    expect(mockEngagementApi.reportContent).toHaveBeenCalledWith({
-      content_type: 'POST',
-      content_id: 101,
-      report_reason: 'MISLEADING',
-      report_details: null,
+    expect(fixture.nativeElement.querySelector('.report-post-panel')).toBeNull();
+    expect(mockReportModal.open).toHaveBeenCalledWith({
+      contentType: 'POST',
+      contentId: 101,
+      contentTitle: 'Enterprise Bulk Purchase Offer',
+      businessName: 'Apex Industrial Solutions',
+      preview: null,
     });
   });
 

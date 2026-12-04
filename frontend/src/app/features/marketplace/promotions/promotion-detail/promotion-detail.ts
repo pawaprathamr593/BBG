@@ -8,14 +8,22 @@ import {
   effect,
   inject,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AuthDialogService } from '../../../../core/auth/auth-dialog.service';
+import { AuthService } from '../../../../core/auth/auth.service';
+import {
+  DashboardApiService,
+  DashboardPermission,
+} from '../../../../core/dashboard/dashboard-api.service';
 import { NotificationService } from '../../../../core/notifications';
 import { EngagementApiService } from '../../../../core/engagement/engagement-api.service';
+import { hasWorkspacePermission } from '../../../../core/workspace/workspace-access';
+import { PromotionEditorDrawerComponent } from '../../../dashboard/components/promotion-editor-drawer/promotion-editor-drawer.component';
 import {
   MarketplaceApiService,
   MarketplaceMedia,
@@ -27,6 +35,7 @@ import {
 } from '../../../../shared/components/breadcrumbs/breadcrumbs.component';
 import { EmptyStateComponent } from '../../../../shared/components/empty-state/empty-state.component';
 import { PromotionEngagementComponent } from '../../../../shared/components/promotion-engagement/promotion-engagement.component';
+import { ContentReportModalService } from '../../../moderation/services/content-report-modal.service';
 import { SkeletonLoaderComponent } from '../../../../shared/components/skeleton-loader/skeleton-loader.component';
 
 const SAVED_PROMOTIONS_STORAGE_KEY = 'bbg_saved_promotions_v1';
@@ -42,6 +51,7 @@ const SAVED_PROMOTIONS_STORAGE_KEY = 'bbg_saved_promotions_v1';
     BreadcrumbsComponent,
     PromotionEngagementComponent,
     SkeletonLoaderComponent,
+    PromotionEditorDrawerComponent,
   ],
   templateUrl: './promotion-detail.html',
   styleUrl: './promotion-detail.scss',
@@ -51,8 +61,12 @@ export class PromotionDetail implements OnInit {
   private readonly router = inject(Router);
   private readonly api = inject(MarketplaceApiService);
   private readonly engagementApi = inject(EngagementApiService);
+  private readonly auth = inject(AuthService);
+  private readonly dashboardApi = inject(DashboardApiService);
   private readonly authDialog = inject(AuthDialogService);
+  private readonly reportModal = inject(ContentReportModalService);
   private readonly notifications = inject(NotificationService);
+  private readonly recordedViewIds = new Set<number>();
 
   private readonly commentsAnchorRef = viewChild<ElementRef<HTMLElement>>('commentsAnchor');
 
@@ -61,6 +75,17 @@ export class PromotionDetail implements OnInit {
   readonly selectedMedia = signal<MarketplaceMedia | null>(null);
   readonly loading = signal(true);
   readonly error = signal('');
+  readonly promotionEditorOpen = signal(false);
+  private readonly tenantPermissions = signal<DashboardPermission[]>([]);
+  readonly canEditPromotion = computed(() => {
+    const promo = this.promotion();
+    return (
+      this.auth.isAuthenticated() &&
+      !!promo?.tenant_id &&
+      hasWorkspacePermission(this.tenantPermissions(), 'TENANT', 'promotion.update')
+    );
+  });
+  private permissionRequestId = 0;
 
   protected readonly logoError = signal(false);
   protected readonly isSaved = signal(false);
@@ -146,6 +171,10 @@ export class PromotionDetail implements OnInit {
       if (promo) {
         this.logoError.set(false);
         this.isSaved.set(this.readSavedIds().has(promo.id));
+        if (promo.id && !this.recordedViewIds.has(promo.id)) {
+          this.recordedViewIds.add(promo.id);
+          this.engagementApi.recordView('POST', promo.id).subscribe({ error: () => undefined });
+        }
       }
     });
   }
@@ -210,22 +239,16 @@ export class PromotionDetail implements OnInit {
     }
   }
 
-  protected toggleReportPanel(event: Event): void {
-    if (this.reportOpen()) {
-      this.closeReportPanel();
-      return;
-    }
-
-    const anchor = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-    void this.authDialog.requireAuthentication(
-      'Sign in to report this promotional post',
-      anchor,
-      () => {
-        this.reportError.set(null);
-        this.reportFeedback.set(null);
-        this.reportOpen.set(true);
-      },
-    );
+  protected toggleReportPanel(_event: Event): void {
+    const promo = this.promotion();
+    if (!promo) return;
+    this.reportModal.open({
+      contentType: 'POST',
+      contentId: promo.id,
+      contentTitle: promo.post_title || 'Promotional Post #' + promo.id,
+      businessName: promo.business_name ?? null,
+      preview: null,
+    });
   }
 
   protected closeReportPanel(): void {
@@ -326,6 +349,48 @@ export class PromotionDetail implements OnInit {
       globalThis.localStorage?.setItem(SAVED_PROMOTIONS_STORAGE_KEY, JSON.stringify([...ids]));
     } catch {
       // Storage unavailable
+    }
+  }
+
+  private readonly permissionEffect = effect(() => {
+    const authenticated = this.auth.isAuthenticated();
+    const tenantId = this.promotion()?.tenant_id ?? null;
+    untracked(() => {
+      if (!authenticated || !tenantId) {
+        this.permissionRequestId += 1;
+        this.tenantPermissions.set([]);
+        return;
+      }
+      void this.loadTenantPermissions(tenantId);
+    });
+  });
+
+  private async loadTenantPermissions(tenantId: number): Promise<void> {
+    const requestId = ++this.permissionRequestId;
+    try {
+      const permissions = await this.dashboardApi.getPermissions(tenantId);
+      if (requestId !== this.permissionRequestId) return;
+      this.tenantPermissions.set(Array.isArray(permissions) ? permissions : []);
+    } catch {
+      if (requestId === this.permissionRequestId) {
+        this.tenantPermissions.set([]);
+      }
+    }
+  }
+
+  openPromotionEditor(): void {
+    if (!this.canEditPromotion()) return;
+    this.promotionEditorOpen.set(true);
+  }
+
+  closePromotionEditor(): void {
+    this.promotionEditorOpen.set(false);
+  }
+
+  onPromotionSaved(): void {
+    const promoId = this.promotion()?.id;
+    if (promoId) {
+      this.loadPromotion(promoId);
     }
   }
 }

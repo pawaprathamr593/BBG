@@ -1,4 +1,5 @@
-<section class="storefront-profile" aria-labelledby="storefront-heading">
+@if (!drawerOnly()) {
+  <section class="storefront-profile" aria-labelledby="storefront-heading">
   <header class="storefront-heading">
     <div class="heading-brand-row">
       <div class="bbg-detail-avatar">
@@ -70,7 +71,8 @@
   @if (error()) {
     <p class="module-error" role="alert">{{ error() }}</p>
   }
-</section>
+  </section>
+}
 
 <app-workspace-drawer
   [open]="drawerOpen()"
@@ -79,11 +81,11 @@
   eyebrow="STOREFRONT CONFIGURATION"
   width="wide"
   [status]="status()"
-  (closed)="drawerOpen.set(false)"
+  (closed)="closeDrawer()"
 >
   <form class="bbg-drawer-form" (ngSubmit)="save()">
     <div class="bbg-detail-hero">
-      @if (coverUrl(); as cover) {
+      @if (activeDrawerCoverUrl(); as cover) {
         <div class="bbg-detail-cover">
           <img
             [src]="cover"
@@ -95,7 +97,7 @@
       }
       <div class="bbg-detail-hero-body">
         <div class="bbg-detail-avatar">
-          @if (logoUrl(); as logo) {
+          @if (activeDrawerLogoUrl(); as logo) {
             <img
               [src]="logo"
               alt="Storefront logo"
@@ -113,6 +115,87 @@
               <span class="bbg-code-pill">/store/{{ storefront()['business_slug'] }}</span>
             </div>
           }
+        </div>
+      </div>
+    </div>
+
+    <div class="bbg-form-section">
+      <h4 class="bbg-form-section-title">Logo &amp; Cover Banner</h4>
+      <div class="media-upload-grid">
+        <div class="media-upload-card">
+          <span class="bbg-field-label">Business Logo <span class="bbg-optional">(Optional)</span></span>
+          <label class="media-upload-picker">
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              (change)="onMediaSelected('logo', $event)"
+              [disabled]="saving()"
+            />
+            <span>{{ logoFile() ? logoFile()!.name : 'Choose logo image' }}</span>
+          </label>
+          <small class="bbg-field-hint">Square JPG, PNG or WEBP up to 5 MB.</small>
+          @if (logoProgress() !== null) {
+            <small class="bbg-field-hint">Uploading logo: {{ logoProgress() }}%</small>
+          }
+          <div class="media-upload-actions">
+            @if (logoFile()) {
+              <button
+                type="button"
+                class="media-clear-btn"
+                (click)="clearSelectedMedia('logo')"
+                [disabled]="saving()"
+              >
+                Undo selection
+              </button>
+            } @else if (activeDrawerLogoUrl()) {
+              <button
+                type="button"
+                class="media-clear-btn"
+                (click)="markMediaForRemoval('logo')"
+                [disabled]="saving()"
+              >
+                Remove logo
+              </button>
+            }
+          </div>
+        </div>
+
+        <div class="media-upload-card">
+          <span class="bbg-field-label">Cover Banner <span class="bbg-optional">(Optional)</span></span>
+          <label class="media-upload-picker">
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              (change)="onMediaSelected('cover', $event)"
+              [disabled]="saving()"
+            />
+            <span>{{ coverFile() ? coverFile()!.name : 'Choose cover banner' }}</span>
+          </label>
+          <small class="bbg-field-hint">Wide 16:10 JPG, PNG or WEBP up to 5 MB.</small>
+          @if (coverProgress() !== null) {
+            <small class="bbg-field-hint">Uploading banner: {{ coverProgress() }}%</small>
+          }
+          <div class="media-upload-actions">
+            @if (coverFile()) {
+              <button
+                type="button"
+                class="media-clear-btn"
+                (click)="clearSelectedMedia('cover')"
+                [disabled]="saving()"
+              >
+                Undo selection
+              </button>
+            } @else if (activeDrawerCoverUrl()) {
+              <button
+                type="button"
+                class="media-clear-btn"
+                (click)="markMediaForRemoval('cover')"
+                [disabled]="saving()"
+              >
+                Remove banner
+              </button>
+            }
+          </div>
         </div>
       </div>
     </div>
@@ -220,7 +303,7 @@
       <button
         type="button"
         class="bbg-btn-secondary"
-        (click)="drawerOpen.set(false)"
+        (click)="closeDrawer()"
         [disabled]="saving()"
       >
         Cancel

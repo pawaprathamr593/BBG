@@ -152,4 +152,15 @@ Do not guess. Continue independent requirements while decision-dependent work is
 - [ ] SEO/AEO is factual and excludes private data.
 - [ ] Existing functionality and local changes remain intact.
 
+### RQ-12 — Complete Enquiry Submission & Management Experience
+- Improve public Send Enquiry experience across business storefront, business profile, and product detail pages with a responsive modal/drawer, business/product context, auto-populated authenticated user fields, validation, duplicate-submission prevention, and confirmation with tracking link.
+- Upgrade the business workspace `/dashboard/enquiries` view into a split-panel customer communication inbox with status/unread filters, search, sorting, pagination, customer/product context, and authorized tenant-scoped actions.
+
+### RQ-13 — Real-Time Enquiry Messaging & Chat Experience
+- Transform enquiry replies into a two-way chat experience for both business users and customers (distinct incoming/outgoing bubbles, day separators, timestamps, fixed composer with Enter/Shift+Enter, load older messages, and read/unread tracking).
+- Deliver real-time message updates via authenticated SSE (`GET /api/v1/enquiries/stream`) with `last_message_id` cursor synchronization and automatic reconnect/fallback polling, scoped strictly to authorized conversation participants.
+
+### RQ-14 — Business Workspace Analytics Dashboard
+- Upgrade the business workspace analytics section into a visual dashboard with date-range presets (`7d`, `30d`, `90d`, custom), KPI cards with honest period-over-period comparisons, theme-aware SVG charts (engagement over time line chart, enquiry status bar chart, engagement breakdown donut chart), ranked product/promotion performance tables, and a sanitized recent activity feed.
+
 **Handover:** List completed RQ IDs, files changed, APIs/permissions/database changes, actual test results and unresolved decisions. Do not commit or push unless separately requested.

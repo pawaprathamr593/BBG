@@ -2,6 +2,11 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
+import { BlacklistApiService } from '../../core/blacklist/blacklist-api.service';
+import { BlacklistFormChecker } from '../../core/blacklist/blacklist-field-checker';
+import { NotificationService } from '../../core/notifications/notification.service';
+import { BlacklistHighlightFieldComponent } from '../../shared/components/blacklist-highlight-field/blacklist-highlight-field.component';
+import { BlacklistSummaryComponent } from '../../shared/components/blacklist-summary/blacklist-summary.component';
 import {
   ApplicationSubscription,
   BusinessApplication,
@@ -21,7 +26,7 @@ import { parseOfferedPlanFeatures } from '../../core/subscription/subscription-p
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-business-registration',
   standalone: true,
-  imports: [ReactiveFormsModule, PlanCardComponent],
+  imports: [ReactiveFormsModule, PlanCardComponent, BlacklistHighlightFieldComponent, BlacklistSummaryComponent],
   templateUrl: './business-registration.html',
   styleUrl: './business-registration.scss',
 })
@@ -32,6 +37,13 @@ export class BusinessRegistration implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly notifications = inject(NotificationService);
+  private readonly blacklistApi = inject(BlacklistApiService);
+
+  protected readonly blacklist = new BlacklistFormChecker(this.blacklistApi, {
+    business_name: 'Business name',
+    business_description: 'Business description',
+  });
 
   readonly busy = signal(false);
   readonly error = signal('');
@@ -267,6 +279,13 @@ export class BusinessRegistration implements OnInit {
     };
   }
 
+  protected onBlacklistInput(): void {
+    this.blacklist.scheduleCheck({
+      business_name: this.form.controls.business_name.value,
+      business_description: this.form.controls.business_description.value,
+    });
+  }
+
   async saveDraft(): Promise<boolean> {
     if (this.busy()) return false;
     this.form.controls.business_name.markAsTouched();
@@ -279,6 +298,14 @@ export class BusinessRegistration implements OnInit {
       this.error.set(
         'Enter a business name and a valid storefront URL. Check the business email if provided.',
       );
+      return false;
+    }
+    const check = await this.blacklist.checkNow({
+      business_name: this.form.controls.business_name.value,
+      business_description: this.form.controls.business_description.value,
+    });
+    if (!check.valid) {
+      this.error.set(check.message ?? 'Your content contains restricted words or phrases.');
       return false;
     }
     this.busy.set(true);
@@ -294,12 +321,16 @@ export class BusinessRegistration implements OnInit {
         current?.tenant_id,
       );
       this.application.set(saved);
-      this.notice.set(
-        'Your business details have been saved. You can continue now or return to this draft later.',
-      );
+      const msg =
+        'Your business details have been saved. You can continue now or return to this draft later.';
+      this.notice.set(msg);
+      this.notifications.success('Business draft saved.');
       return true;
     } catch (error) {
-      this.error.set(this.auth.errorMessage(error));
+      this.blacklist.applyServerError(error);
+      const msg = this.auth.errorMessage(error);
+      this.error.set(msg);
+      this.notifications.error(msg);
       return false;
     } finally {
       this.busy.set(false);
@@ -493,8 +524,12 @@ export class BusinessRegistration implements OnInit {
       this.notice.set(
         'Your payment receipt has been submitted. Your business and payment are now awaiting BBG review.',
       );
+      this.notifications.success('Payment receipt submitted for review.');
     } catch (error) {
-      this.error.set(this.auth.errorMessage(error));
+      this.blacklist.applyServerError(error);
+      const msg = this.auth.errorMessage(error);
+      this.error.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.busy.set(false);
     }
@@ -539,8 +574,12 @@ export class BusinessRegistration implements OnInit {
       this.rejectionFeedback.set('');
       this.step.set('complete');
       this.notice.set('Your corrected application has been resubmitted for admin review.');
+      this.notifications.success('Application resubmitted for admin review.');
     } catch (error) {
-      this.error.set(this.auth.errorMessage(error));
+      this.blacklist.applyServerError(error);
+      const msg = this.auth.errorMessage(error);
+      this.error.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.busy.set(false);
     }

@@ -77,6 +77,32 @@ export const routes: Routes = [
         title: 'Product Catalogue | BBG',
       },
       {
+        path: 'moderation',
+        loadComponent: () =>
+          import('./features/moderation/pages/moderation-page/moderation-page.component').then(
+            (m) => m.ModerationPageComponent,
+          ),
+        data: { scope: 'ADMIN' },
+        title: 'Content Moderation | BBG',
+      },
+      {
+        path: 'business-moderation',
+        loadComponent: () =>
+          import('./features/moderation/pages/moderation-page/moderation-page.component').then(
+            (m) => m.ModerationPageComponent,
+          ),
+        data: { scope: 'OWNER' },
+        title: 'Business Content Moderation | BBG',
+      },
+      {
+        path: 'blacklist',
+        loadComponent: () =>
+          import('./features/blacklist/pages/blacklist-admin-page.component').then(
+            (m) => m.BlacklistAdminPageComponent,
+          ),
+        title: 'Blacklisted Words | BBG',
+      },
+      {
         path: ':section',
         loadComponent: () =>
           import('./features/dashboard/dashboard-module').then((m) => m.DashboardModule),
@@ -127,6 +153,13 @@ export const routes: Routes = [
         title: 'Product details | BBG',
       },
       {
+        path: 'promotions',
+        loadComponent: () =>
+          import('./features/storefront/storefront-section').then((m) => m.StorefrontSection),
+        data: { section: 'promotions' },
+        title: 'Offers & Promotions | BBG',
+      },
+      {
         path: 'about',
         loadComponent: () =>
           import('./features/storefront/storefront-section').then((m) => m.StorefrontSection),
@@ -135,10 +168,8 @@ export const routes: Routes = [
       },
       {
         path: 'contact',
-        loadComponent: () =>
-          import('./features/storefront/storefront-section').then((m) => m.StorefrontSection),
-        data: { section: 'contact' },
-        title: 'Contact the business | BBG',
+        pathMatch: 'full',
+        redirectTo: 'about',
       },
       {
         path: 'login',

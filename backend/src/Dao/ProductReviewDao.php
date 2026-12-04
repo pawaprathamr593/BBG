@@ -124,6 +124,128 @@ final readonly class ProductReviewDao
         return $resArr;
     }
 
+    public function getBusinessReviews(
+        ConnectionInterface $db,
+        string $businessSlug,
+        int $limit = 6,
+        int $offset = 0,
+    ): array {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+
+        $business = $this->one(
+            $db,
+            "SELECT bp.id AS business_id, bp.tenant_id
+             FROM BUSINESS_PROFILES bp
+             INNER JOIN TENANTS t ON t.id = bp.tenant_id AND t.tenant_status = 'ACTIVE' AND t.status = 'A'
+             INNER JOIN STOREFRONT_SETTINGS ss ON ss.tenant_id = bp.tenant_id AND ss.storefront_status = 'ACTIVE' AND ss.status = 'A'
+             WHERE bp.business_slug = :slug
+               AND bp.approval_status = 'APPROVED'
+               AND bp.publication_status = 'PUBLISHED'
+               AND bp.status = 'A'
+             LIMIT 1",
+            [':slug' => $businessSlug],
+            'getBusinessReviewsTarget',
+        );
+        if ($business['status'] !== 'SUCCESS') {
+            return $business;
+        }
+        if ($business['data'] === []) {
+            $resArr['msgArr'][] = 'Published business storefront was not found.';
+            return $resArr;
+        }
+
+        $tenantId = (int) $business['data']['tenant_id'];
+
+        $summaryResult = $this->one(
+            $db,
+            "SELECT
+                COUNT(*) AS total_reviews,
+                COALESCE(ROUND(SUM(pr.rating) / NULLIF(COUNT(*), 0), 2), 0) AS average_rating,
+                SUM(CASE WHEN pr.rating = 5 THEN 1 ELSE 0 END) AS star_5,
+                SUM(CASE WHEN pr.rating = 4 THEN 1 ELSE 0 END) AS star_4,
+                SUM(CASE WHEN pr.rating = 3 THEN 1 ELSE 0 END) AS star_3,
+                SUM(CASE WHEN pr.rating = 2 THEN 1 ELSE 0 END) AS star_2,
+                SUM(CASE WHEN pr.rating = 1 THEN 1 ELSE 0 END) AS star_1
+             FROM PRODUCT_REVIEWS pr
+             INNER JOIN PRODUCTS p ON p.id = pr.product_id AND p.tenant_id = pr.tenant_id
+               AND p.publication_status = 'PUBLISHED' AND p.product_status = 'ACTIVE' AND p.status = 'A'
+             INNER JOIN USERS u ON u.id = pr.user_id AND u.status = 'A'
+             WHERE pr.tenant_id = :tenant_id
+               AND pr.review_status = 'PUBLISHED'
+               AND pr.status = 'A'",
+            [':tenant_id' => $tenantId],
+            'getBusinessReviewsSummary',
+        );
+        if ($summaryResult['status'] !== 'SUCCESS') {
+            return $summaryResult;
+        }
+
+        $summaryRow = $summaryResult['data'] ?? [];
+        $totalReviews = (int) ($summaryRow['total_reviews'] ?? 0);
+        $summary = [
+            'average_rating' => $totalReviews > 0 ? round((float) ($summaryRow['average_rating'] ?? 0), 2) : null,
+            'total_reviews' => $totalReviews,
+            'rating_breakdown' => [
+                '5' => (int) ($summaryRow['star_5'] ?? 0),
+                '4' => (int) ($summaryRow['star_4'] ?? 0),
+                '3' => (int) ($summaryRow['star_3'] ?? 0),
+                '2' => (int) ($summaryRow['star_2'] ?? 0),
+                '1' => (int) ($summaryRow['star_1'] ?? 0),
+            ],
+        ];
+
+        $sql = "SELECT pr.id, pr.product_id, pr.rating, pr.review_title, pr.review_text,
+                       pr.is_verified_purchase, pr.helpful_count, pr.reviewed_on,
+                       u.full_name AS author_name,
+                       p.product_name, p.product_code,
+                       (
+                           SELECT pm.file_path
+                           FROM PRODUCT_MEDIA pm
+                           WHERE pm.product_id = p.id AND pm.tenant_id = p.tenant_id
+                             AND pm.media_type = 'IMAGE' AND pm.status = 'A'
+                           ORDER BY pm.is_primary DESC, pm.display_order ASC, pm.id ASC
+                           LIMIT 1
+                       ) AS product_image_path
+                FROM PRODUCT_REVIEWS pr
+                INNER JOIN PRODUCTS p ON p.id = pr.product_id AND p.tenant_id = pr.tenant_id
+                  AND p.publication_status = 'PUBLISHED' AND p.product_status = 'ACTIVE' AND p.status = 'A'
+                INNER JOIN USERS u ON u.id = pr.user_id AND u.status = 'A'
+                WHERE pr.tenant_id = :tenant_id
+                  AND pr.review_status = 'PUBLISHED'
+                  AND pr.status = 'A'
+                ORDER BY pr.reviewed_on DESC, pr.id DESC
+                LIMIT :limit OFFSET :offset";
+
+        $reviewsResult = $this->many(
+            $db,
+            $sql,
+            [':tenant_id' => $tenantId, ':limit' => $limit, ':offset' => $offset],
+            'getBusinessReviews',
+        );
+        if ($reviewsResult['status'] !== 'SUCCESS') {
+            return $reviewsResult;
+        }
+
+        $reviews = $reviewsResult['data'];
+        foreach ($reviews as &$rev) {
+            $rev['id'] = (int) $rev['id'];
+            $rev['product_id'] = (int) $rev['product_id'];
+            $rev['rating'] = (int) $rev['rating'];
+            $rev['helpful_count'] = (int) $rev['helpful_count'];
+            $rev['is_verified_purchase'] = (bool) $rev['is_verified_purchase'];
+            $rev['media'] = [];
+        }
+        unset($rev);
+
+        $resArr['status'] = 'SUCCESS';
+        $resArr['data'] = [
+            'summary' => $summary,
+            'items' => $reviews,
+            'total_count' => $totalReviews,
+        ];
+        return $resArr;
+    }
+
     public function getProductRatingSummary(ConnectionInterface $db, int $productId): array
     {
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];

@@ -5,6 +5,7 @@ import {
   effect,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -16,12 +17,23 @@ import {
 } from '../../core/marketplace/marketplace-api.service';
 import { StorefrontContextService } from './storefront-context.service';
 import { StorefrontSeoService } from './storefront-seo.service';
+import { AuthDialogService } from '../../core/auth/auth-dialog.service';
+import { AuthService } from '../../core/auth/auth.service';
+import { EngagementApiService } from '../../core/engagement/engagement-api.service';
+import { NotificationService } from '../../core/notifications/notification.service';
 import { WhatsAppService } from '../../core/whatsapp/whatsapp.service';
+import { ContentReportModalService } from '../moderation/services/content-report-modal.service';
 import { ProductCard } from '../../shared/components/product-card/product-card';
 import { PromotionCard } from '../../shared/components/promotion-card/promotion-card';
 import { InfiniteScrollSentinelComponent } from '../../shared/components/infinite-scroll-sentinel/infinite-scroll-sentinel.component';
 import { SkeletonLoaderComponent } from '../../shared/components/skeleton-loader/skeleton-loader.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state/empty-state.component';
+import { SendEnquiryModalComponent } from '../../shared/components/send-enquiry-modal/send-enquiry-modal.component';
+import { StorefrontHeroComponent } from './components/storefront-hero/storefront-hero.component';
+import { StorefrontBusinessReviewsComponent } from './components/storefront-business-reviews/storefront-business-reviews.component';
+import { ProductEditorDrawerComponent } from '../catalogue/product-editor-drawer/product-editor-drawer.component';
+import { PromotionEditorDrawerComponent } from '../dashboard/components/promotion-editor-drawer/promotion-editor-drawer.component';
+import { StorefrontModule } from '../dashboard/components/storefront-module/storefront-module';
 import {
   buildProductRouteSlug,
   mapMarketplaceProductToCardModel,
@@ -41,6 +53,12 @@ import type {
     InfiniteScrollSentinelComponent,
     SkeletonLoaderComponent,
     EmptyStateComponent,
+    SendEnquiryModalComponent,
+    StorefrontHeroComponent,
+    StorefrontBusinessReviewsComponent,
+    ProductEditorDrawerComponent,
+    PromotionEditorDrawerComponent,
+    StorefrontModule,
   ],
   templateUrl: './storefront-home.html',
   styleUrl: './storefront-home.scss',
@@ -50,7 +68,12 @@ export class StorefrontHome {
   private readonly api = inject(MarketplaceApiService);
   private readonly router = inject(Router);
   private readonly seo = inject(StorefrontSeoService);
+  private readonly auth = inject(AuthService);
+  private readonly authDialog = inject(AuthDialogService);
+  private readonly engagementApi = inject(EngagementApiService);
+  private readonly notifications = inject(NotificationService);
   private readonly whatsApp = inject(WhatsAppService);
+  private readonly reportModal = inject(ContentReportModalService);
   readonly products = signal<MarketplaceProduct[]>([]);
   readonly promotions = signal<MarketplacePromotion[]>([]);
   readonly promotionsPage = signal(1);
@@ -61,6 +84,12 @@ export class StorefrontHome {
   readonly loading = signal(true);
   readonly selectedCategory = signal('all');
   readonly shareFeedback = signal('');
+  readonly enquiryModalOpen = signal(false);
+  readonly productEditorOpen = signal(false);
+  readonly editingProductId = signal<number | null>(null);
+  readonly promotionEditorOpen = signal(false);
+  readonly editingPromotionId = signal<number | null>(null);
+  private readonly storefrontEditor = viewChild<StorefrontModule>('storefrontEditor');
   readonly catalogueEnabled = computed(() => this.context.detail()?.storefront.catalogue_enabled ?? false);
   readonly promotionsEnabled = computed(() => this.context.detail()?.storefront.promotions_enabled ?? false);
   readonly categories = computed(() =>
@@ -186,15 +215,12 @@ export class StorefrontHome {
 
   private businessSchema(data: MarketplaceBusinessDetail): Record<string, unknown> {
     const address = data.business.address;
-    const location = data.business.location;
     return {
       '@type': address ? 'LocalBusiness' : 'Organization',
       '@id': this.seo.canonicalUrl(pathForBusiness(data.business.business_slug)) + '#business',
       name: data.storefront.title || data.business.business_name,
       description: data.storefront.description || data.business.business_description || undefined,
       url: this.seo.canonicalUrl(pathForBusiness(data.business.business_slug)),
-      ...(data.business.business_phone ? { telephone: data.business.business_phone } : {}),
-      ...(data.business.business_email ? { email: data.business.business_email } : {}),
       ...(address
         ? {
             address: {
@@ -210,15 +236,6 @@ export class StorefrontHome {
               ...(address.state ? { addressRegion: address.state } : {}),
               ...(address.postal_code ? { postalCode: address.postal_code } : {}),
               ...(address.country_code ? { addressCountry: address.country_code } : {}),
-            },
-          }
-        : {}),
-      ...(location?.latitude != null && location?.longitude != null
-        ? {
-            geo: {
-              '@type': 'GeoCoordinates',
-              latitude: location.latitude,
-              longitude: location.longitude,
             },
           }
         : {}),
@@ -242,67 +259,72 @@ export class StorefrontHome {
           url,
         });
         this.shareFeedback.set('Store link shared.');
+        this.notifications.success('Store link shared.');
       } else if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(url);
         this.shareFeedback.set('Store link copied to clipboard.');
+        this.notifications.success('Store link copied to clipboard.');
       } else {
         this.shareFeedback.set(url);
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
-      this.shareFeedback.set(
-        'Unable to share automatically. Copy the store URL from your browser.',
-      );
+      const msg = 'Unable to share automatically. Copy the store URL from your browser.';
+      this.shareFeedback.set(msg);
+      this.notifications.warning(msg);
     }
   }
 
   isWhatsAppAvailable(data: MarketplaceBusinessDetail): boolean {
-    const country = data.business.address?.country_code ?? data.business.country_code;
-    return this.whatsApp.isWhatsAppAvailable(
-      data.business.whatsapp_number,
-      data.storefront.whatsapp_enabled,
-      country,
-    );
+    return Boolean(data.storefront.whatsapp_enabled && data.business.whatsapp_available);
   }
 
-  whatsappUrl(data: MarketplaceBusinessDetail): string | null {
-    const name = data.business.business_name || this.brandName;
-    const country = data.business.address?.country_code ?? data.business.country_code;
-    return this.whatsApp.buildBusinessEnquiryUrl(name, data.business.whatsapp_number, country);
+  openWhatsApp(data: MarketplaceBusinessDetail): void {
+    this.whatsApp.initiateBusinessWhatsApp(data.business.business_slug, 'storefront_home');
+  }
+
+  openSendEnquiry(_data: MarketplaceBusinessDetail): void {
+    this.enquiryModalOpen.set(true);
+  }
+
+  reportBusiness(data: MarketplaceBusinessDetail): void {
+    this.reportModal.open({
+      contentType: 'BUSINESS',
+      contentId: data.business.id,
+      contentTitle: data.business.business_name,
+      businessName: data.business.business_name,
+      preview: data.business.business_description ?? null,
+    });
   }
 
   hasDirections(data: MarketplaceBusinessDetail): boolean {
-    const location = data.business.location;
     const address = data.business.address;
-    return (
-      (location?.latitude != null && location?.longitude != null) ||
-      !!(address?.address_line_1 || address?.city || data.business.city)
+    return Boolean(
+      data.business.directions_available ||
+      address?.address_line_1 ||
+      address?.city ||
+      data.business.city,
     );
   }
 
-  directionsUrl(data: MarketplaceBusinessDetail): string {
-    const location = data.business.location;
-    if (location?.latitude != null && location?.longitude != null) {
-      return (
-        'https://www.google.com/maps/dir/?api=1&destination=' +
-        encodeURIComponent(location.latitude + ',' + location.longitude)
-      );
+  openDirections(data: MarketplaceBusinessDetail): void {
+    if (!this.auth.isAuthenticated()) {
+      this.notifications.info('Please sign in to view directions.');
+      this.authDialog.open('Sign in to get directions to this business.');
+      return;
     }
-    const address = data.business.address;
-    const parts = [
-      address?.address_line_1,
-      address?.address_line_2,
-      address?.city,
-      address?.state,
-      address?.postal_code,
-      address?.country_code,
-    ].filter(Boolean);
-    return (
-      'https://www.google.com/maps/search/?api=1&query=' +
-      encodeURIComponent(
-        parts.join(', ') || [data.business.city, data.business.state].filter(Boolean).join(', '),
-      )
-    );
+    this.engagementApi.resolveDirections(data.business.business_slug).subscribe({
+      next: (res) => {
+        if (res.status === 'SUCCESS' && !Array.isArray(res.data) && res.data?.directions_url) {
+          window.open(res.data.directions_url, '_blank', 'noopener,noreferrer');
+        } else {
+          this.notifications.error(res.msgArr?.[0] ?? 'Directions are unavailable.');
+        }
+      },
+      error: () => {
+        this.notifications.error('Unable to load directions right now.');
+      },
+    });
   }
 
   formatDate(value: string): string {
@@ -322,7 +344,7 @@ export class StorefrontHome {
 
   protected openProduct(product: ProductCardModel, businessSlug: string): void {
     if (product.offering_type === 'SERVICE') {
-      void this.router.navigate(['/store', businessSlug, 'contact'], {
+      void this.router.navigate(['/store', businessSlug, 'about'], {
         queryParams: { subject: 'Service enquiry: ' + product.product_name },
       });
       return;
@@ -339,7 +361,83 @@ export class StorefrontHome {
   }
 
   protected openContact(businessSlug: string): void {
-    void this.router.navigate(['/store', businessSlug, 'contact']);
+    void this.router.navigate(['/store', businessSlug, 'about']);
+  }
+
+  protected openProductEditor(product: ProductCardModel): void {
+    if (!this.context.canEditProducts()) return;
+    this.editingProductId.set(product.id);
+    this.productEditorOpen.set(true);
+  }
+
+  protected closeProductEditor(): void {
+    this.productEditorOpen.set(false);
+    this.editingProductId.set(null);
+  }
+
+  protected async onProductSaved(): Promise<void> {
+    const slug = this.context.detail()?.business.business_slug;
+    if (!slug || !this.catalogueEnabled()) return;
+    try {
+      const result = await firstValueFrom(
+        this.api.listStorefrontProducts(slug, 1, 50, '', { sort: 'newest' }),
+      );
+      if (result.status === 'SUCCESS' && result.data && !Array.isArray(result.data)) {
+        this.products.set(result.data.items || []);
+      }
+    } catch {
+      // Keep current list on transient refresh failure.
+    }
+  }
+
+  protected openPromotionEditor(promotion: PromotionCardModel): void {
+    if (!this.context.canEditPromotions()) return;
+    this.editingPromotionId.set(promotion.id);
+    this.promotionEditorOpen.set(true);
+  }
+
+  protected closePromotionEditor(): void {
+    this.promotionEditorOpen.set(false);
+    this.editingPromotionId.set(null);
+  }
+
+  protected async onPromotionSaved(): Promise<void> {
+    const slug = this.context.detail()?.business.business_slug;
+    if (!slug || !this.promotionsEnabled()) return;
+    try {
+      const limit = Math.max(this.promotionsPageSize, this.promotions().length);
+      const result = await firstValueFrom(this.api.getStorefrontPromotions(slug, 1, limit));
+      if (result.status === 'SUCCESS' && result.data && !Array.isArray(result.data)) {
+        const items = result.data.items || [];
+        this.promotions.set(items);
+        this.promotionsTotal.set(result.data.pagination?.total ?? items.length);
+      }
+    } catch {
+      // Keep current list on transient refresh failure.
+    }
+  }
+
+  protected openStorefrontEditor(): void {
+    if (!this.context.canEditStorefront()) return;
+    void this.storefrontEditor()?.edit();
+  }
+
+  protected async onStorefrontSaved(): Promise<void> {
+    await this.context.refresh();
+  }
+
+  protected storefrontModuleRecord(data: MarketplaceBusinessDetail): Record<string, unknown> {
+    return {
+      storefront_title: data.storefront.title || data.business.business_name,
+      storefront_description: data.storefront.description || '',
+      theme_code: data.storefront.theme_code || '',
+      show_prices: data.storefront.show_prices,
+      accept_online_orders: data.storefront.accept_online_orders,
+      whatsapp_enabled: data.storefront.whatsapp_enabled,
+      logo_url: data.business.logo_path || '',
+      cover_image_url: data.business.cover_image_path || '',
+      business_name: data.business.business_name,
+    };
   }
 }
 

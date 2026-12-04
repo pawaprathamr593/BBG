@@ -10,6 +10,7 @@ import {
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
+import { NotificationService } from '../../core/notifications/notification.service';
 import { SocialAuthIntent, SocialProvider } from '../../core/auth/auth.models';
 
 @Component({
@@ -23,6 +24,7 @@ import { SocialAuthIntent, SocialProvider } from '../../core/auth/auth.models';
 export class AuthExperienceComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly auth = inject(AuthService);
+  private readonly notifications = inject(NotificationService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
@@ -127,7 +129,9 @@ export class AuthExperienceComponent implements OnInit {
       });
       await this.onAuthenticated();
     } catch (error) {
-      this.error.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.error.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.busy.set(false);
     }
@@ -174,6 +178,7 @@ export class AuthExperienceComponent implements OnInit {
     try {
       if (this.activeMode() === 'login') {
         await this.auth.login({ identifier: values.identifier.trim(), password: values.password });
+        this.notifications.success('Signed in successfully.');
       } else {
         await this.auth.register({
           full_name: values.full_name.trim(),
@@ -181,19 +186,22 @@ export class AuthExperienceComponent implements OnInit {
           ...(values.email.trim() ? { email: values.email.trim() } : {}),
           ...(values.mobile.trim() ? { mobile: values.mobile.trim() } : {}),
         });
+        this.notifications.success('Account created and signed in.');
       }
       await this.onAuthenticated();
     } catch (error) {
-      this.error.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.error.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.busy.set(false);
     }
   }
 
   showRecoveryNotice(): void {
-    this.recoveryNotice.set(
-      'Password recovery is not connected to the backend yet. No reset request has been sent.',
-    );
+    const msg = 'Password recovery is not connected to the backend yet. No reset request has been sent.';
+    this.recoveryNotice.set(msg);
+    this.notifications.info(msg);
   }
 
   private async onAuthenticated(): Promise<void> {

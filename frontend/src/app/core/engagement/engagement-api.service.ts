@@ -134,8 +134,9 @@ export class EngagementApiService {
     contentType: 'POST' | 'PRODUCT' | 'BUSINESS',
     contentId: number,
     visitorKey?: string,
-  ): Observable<ApiResponse<{ recorded: boolean }>> {
-    return this.http.post<ApiResponse<{ recorded: boolean }>>(
+  ): Observable<ApiResponse<{ recorded: boolean; deduplicated?: boolean }>> {
+    const resolvedVisitorKey = visitorKey ?? this.getOrCreateVisitorKey();
+    return this.http.post<ApiResponse<{ recorded: boolean; deduplicated?: boolean }>>(
       `${this.apiBaseUrl}/api/v1/engagement/views/record`,
       {
         engagementParam: {
@@ -143,8 +144,83 @@ export class EngagementApiService {
           actionData: {
             content_type: contentType,
             content_id: contentId,
-            ...(visitorKey ? { visitor_key: visitorKey } : {}),
+            ...(resolvedVisitorKey ? { visitor_key: resolvedVisitorKey } : {}),
           },
+        },
+      },
+      { withCredentials: true },
+    );
+  }
+
+  private getOrCreateVisitorKey(): string {
+    try {
+      if (typeof window === 'undefined' || !window.sessionStorage) {
+        return 'bbg-visitor-anon';
+      }
+      const key = 'bbg.visitor_key';
+      let existing = window.sessionStorage.getItem(key);
+      if (!existing) {
+        existing =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `v-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        window.sessionStorage.setItem(key, existing);
+      }
+      return existing;
+    } catch {
+      return 'bbg-visitor-anon';
+    }
+  }
+
+  initiateWhatsApp(payload: {
+    business_slug: string;
+    product_id?: number;
+    context_type?: 'business' | 'product' | 'product_price';
+    source_surface: string;
+    full_name?: string;
+    mobile?: string;
+    email?: string;
+  }): Observable<ApiResponse<{ whatsapp_url: string; recorded: boolean; event_id?: number | null }>> {
+    return this.http.post<
+      ApiResponse<{ whatsapp_url: string; recorded: boolean; event_id?: number | null }>
+    >(
+      `${this.apiBaseUrl}/api/v1/engagement/whatsapp/initiate`,
+      {
+        engagementParam: {
+          actionType: 'initiateWhatsApp',
+          actionData: payload,
+        },
+      },
+      { withCredentials: true },
+    );
+  }
+
+  resolveDirections(businessSlug: string): Observable<ApiResponse<{ directions_url: string }>> {
+    return this.http.post<ApiResponse<{ directions_url: string }>>(
+      `${this.apiBaseUrl}/api/v1/engagement/directions/resolve`,
+      {
+        engagementParam: {
+          actionType: 'resolveDirections',
+          actionData: { business_slug: businessSlug },
+        },
+      },
+      { withCredentials: true },
+    );
+  }
+
+  submitWebEnquiry(payload: {
+    business_slug: string;
+    subject?: string;
+    message: string;
+  }): Observable<ApiResponse<{ id: number; enquiry_number: string; enquiry_status: string }>> {
+    return this.http.post<
+      ApiResponse<{ id: number; enquiry_number: string; enquiry_status: string }>
+    >(
+      `${this.apiBaseUrl}/api/v1/enquiries/create`,
+      {
+        enquiryParam: {
+          actionType: 'createCustomerEnquiry',
+          actionData: payload,
         },
       },
       { withCredentials: true },

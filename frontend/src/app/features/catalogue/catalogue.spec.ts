@@ -439,8 +439,8 @@ describe('Catalogue Component — Sorting, Media & Visual Parity', () => {
       component.editFromDetail();
       expect(component.detailProduct()).toBeNull();
       expect(component.showForm()).toBe(true);
-      expect(component.editingId()).toBe(1);
-      expect(component.form.product_code).toBe('PRD-10');
+      expect(component.editingProduct()?.id).toBe(1);
+      expect(component.editingProduct()?.product_code).toBe('PRD-10');
     });
   });
 });

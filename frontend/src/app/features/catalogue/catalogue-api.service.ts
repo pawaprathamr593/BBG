@@ -113,6 +113,10 @@ export class CatalogueApiService {
     return this.post('products/list', { tenant_id: tenantId, search, page, page_size: pageSize });
   }
 
+  getProduct(tenantId: number, productId: number): Promise<CatalogueProduct> {
+    return this.post('products/detail', { tenant_id: tenantId, product_id: productId });
+  }
+
   createProduct(tenantId: number, payload: Record<string, unknown>): Promise<{ id: number }> {
     return this.post('products/create', { tenant_id: tenantId, ...payload });
   }

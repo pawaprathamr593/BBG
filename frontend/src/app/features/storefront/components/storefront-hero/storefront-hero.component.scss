@@ -1,0 +1,215 @@
+.sf-hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  min-height: 330px;
+  overflow: hidden;
+  color: #ffffff;
+  background:
+    radial-gradient(ellipse 60% 65% at 14% 18%, rgba(33, 140, 131, 0.34), transparent 62%),
+    radial-gradient(ellipse 50% 55% at 86% 12%, rgba(245, 217, 40, 0.14), transparent 58%),
+    linear-gradient(135deg, #0a2418 0%, #123f2c 48%, #174d35 100%);
+  border-radius: 0 0 var(--bbg-radius-2xl, 24px) var(--bbg-radius-2xl, 24px);
+  box-shadow:
+    0 24px 60px rgba(10, 36, 24, 0.16),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.sf-hero--compact {
+  min-height: 290px;
+}
+
+.sf-hero__cover,
+.sf-hero__shade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+}
+
+.sf-hero__cover {
+  object-fit: cover;
+  object-position: center;
+  opacity: 0.88;
+}
+
+.sf-hero__shade {
+  background: linear-gradient(
+    90deg,
+    rgba(10, 36, 24, 0.94) 0%,
+    rgba(10, 36, 24, 0.88) 38%,
+    rgba(18, 63, 44, 0.62) 60%,
+    rgba(23, 77, 53, 0.22) 82%,
+    rgba(23, 77, 53, 0.08) 100%
+  );
+}
+
+.sf-hero__inner {
+  width: min(100% - 64px, 1160px);
+  margin: 0 auto;
+  padding: 58px 0;
+}
+
+.sf-hero--compact .sf-hero__inner {
+  padding: 48px 0;
+}
+
+.sf-hero__breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.78);
+
+  a {
+    color: rgba(255, 255, 255, 0.9);
+    text-decoration: none;
+
+    &:hover {
+      color: var(--bbg-brand-accent, #f5d928);
+      text-decoration: underline;
+    }
+  }
+}
+
+.sf-hero__eyebrow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 16px;
+  color: #d5e5da;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+
+  i {
+    width: 24px;
+    height: 1px;
+    background: var(--bbg-brand-accent, #f5d928);
+  }
+}
+
+.sf-hero__identity:empty {
+  display: none;
+}
+
+.sf-hero__identity {
+  margin-bottom: 18px;
+}
+
+.sf-hero__title {
+  max-width: 880px;
+  margin: 0 0 14px;
+  color: #ffffff;
+  font-size: clamp(2.25rem, 5.2vw, 4.1rem);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.06;
+
+  span {
+    color: var(--bbg-brand-accent, #f5d928);
+  }
+}
+
+.sf-hero__description {
+  max-width: 680px;
+  margin: 0;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 1rem;
+  line-height: 1.7;
+}
+
+.sf-hero__actions:empty {
+  display: none;
+}
+
+.sf-hero__actions {
+  margin-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.sf-hero__edit-btn {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(10, 36, 24, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+  cursor: pointer;
+  transition:
+    transform 0.16s ease,
+    background-color 0.16s ease,
+    border-color 0.16s ease;
+
+  svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+  }
+
+  &:hover {
+    transform: translateY(-1px);
+    background: var(--bbg-brand-primary, #174d35);
+    border-color: rgba(255, 255, 255, 0.48);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+  }
+
+  @media (max-width: 768px) {
+    top: 12px;
+    right: 12px;
+    min-height: 40px;
+    padding: 8px 12px;
+    font-size: 0.78rem;
+  }
+}
+
+@media (max-width: 768px) {
+  .sf-hero {
+    min-height: 250px;
+  }
+
+  .sf-hero__shade {
+    background: linear-gradient(
+      180deg,
+      rgba(10, 36, 24, 0.88) 0%,
+      rgba(18, 63, 44, 0.78) 60%,
+      rgba(10, 36, 24, 0.86) 100%
+    );
+  }
+
+  .sf-hero__inner,
+  .sf-hero--compact .sf-hero__inner {
+    width: calc(100% - 40px);
+    padding: 40px 0;
+  }
+
+  .sf-hero__description {
+    font-size: 0.92rem;
+  }
+}

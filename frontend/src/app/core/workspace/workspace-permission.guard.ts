@@ -17,6 +17,7 @@ const BUSINESS_PERMISSIONS: Record<string, string | null> = {
   subscriptions: 'subscription.view',
   members: 'tenant.view',
   analytics: 'report.view',
+  'business-moderation': 'business.update',
 };
 
 const BUSINESS_ENTITLEMENTS: Record<string, string> = {
@@ -36,6 +37,7 @@ const PLATFORM_PERMISSIONS: Record<string, string | null> = {
   'subscription-plans': 'subscription.view',
   'payment-qr-settings': 'subscription.update',
   moderation: 'admin.view',
+  blacklist: 'admin.view',
   categories: 'admin.view',
   'platform-analytics': 'report.view',
   'system-health': 'admin.view',

@@ -7,6 +7,7 @@ namespace App\Services\Implementations;
 use App\Dao\CatalogueDao;
 use App\Dao\TenantDao;
 use App\Services\Interfaces\IAuthServices;
+use App\Services\Interfaces\IBlacklistServices;
 use App\Services\Interfaces\ICatalogueServices;
 use App\Utils\AwsS3Storage;
 use Psr\Log\LoggerInterface;
@@ -22,6 +23,7 @@ final readonly class CatalogueServices implements ICatalogueServices
         private IAuthServices $authServices,
         private AwsS3Storage $s3Storage,
         private LoggerInterface $logger,
+        private IBlacklistServices $blacklistServices,
     ) {}
 
     public function getCatalogue(array $catalogueParam): array
@@ -384,6 +386,14 @@ final readonly class CatalogueServices implements ICatalogueServices
         if ($code === null || $name === null || $unitId === null) {
             $resArr['msgArr'][] = 'product_code, product_name and base_unit_id are required.';
             return $resArr;
+        }
+        $blacklist = $this->blacklistServices->validateFields([
+            'product_name' => $name,
+            'short_description' => is_scalar($actionData['short_description'] ?? null) ? (string) $actionData['short_description'] : null,
+            'description' => is_scalar($actionData['description'] ?? null) ? (string) $actionData['description'] : null,
+        ]);
+        if (!$blacklist['valid']) {
+            return $this->blacklistServices->buildFailureResponse($blacklist);
         }
         $unit = $this->dao->isUnitAvailable($this->db, $unitId);
         if ($unit['status'] !== 'SUCCESS' || $unit['data'] === []) {

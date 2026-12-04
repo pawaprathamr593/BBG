@@ -50,6 +50,8 @@ final class EngagementController
             '/api/v1/engagement/comments/delete' => 'deleteContentComment',
             '/api/v1/engagement/reports/create' => 'reportContent',
             '/api/v1/engagement/views/record' => 'recordContentView',
+            '/api/v1/engagement/whatsapp/initiate' => 'initiateWhatsApp',
+            '/api/v1/engagement/directions/resolve' => 'resolveDirections',
         ];
         $path = $request->getUri()->getPath();
         $action = $manage ? ($manageActions[$path] ?? '') : ($getActions[$path] ?? '');

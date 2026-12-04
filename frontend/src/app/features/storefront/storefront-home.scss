@@ -248,12 +248,16 @@
   margin: 18px auto 0;
 }
 
-.quick-actions > a {
+.quick-actions > a,
+.quick-actions > button {
   display: flex;
   min-width: 190px;
   flex: 1;
   align-items: center;
   gap: 11px;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
   padding: 13px 15px;
   border: 1px solid var(--bbg-glass-border, var(--bbg-border-default, var(--border)));
   border-radius: var(--bbg-radius-lg, 12px);
@@ -268,7 +272,8 @@
     border-color 0.15s ease;
 }
 
-.quick-actions > a:hover {
+.quick-actions > a:hover,
+.quick-actions > button:hover {
   transform: translateY(-1px);
   border-color: var(--bbg-brand-primary);
 }
@@ -301,6 +306,10 @@
 }
 
 .promotion-featured {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 380px));
+  gap: 20px;
+  align-items: stretch;
   width: min(100% - 64px, 1160px);
   margin: 17px auto 0;
 }
@@ -582,7 +591,8 @@
   .hero-description {
     font-size: 0.88rem;
   }
-  .quick-actions > a {
+  .quick-actions > a,
+  .quick-actions > button {
     min-width: 100%;
   }
   .merchant-story {

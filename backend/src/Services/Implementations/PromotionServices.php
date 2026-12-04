@@ -7,6 +7,7 @@ namespace App\Services\Implementations;
 use App\Dao\PromotionDao;
 use App\Dao\TenantDao;
 use App\Services\Interfaces\IAuthServices;
+use App\Services\Interfaces\IBlacklistServices;
 use App\Services\Interfaces\IPromotionServices;
 use App\Utils\AwsS3Storage;
 use DateTimeImmutable;
@@ -24,6 +25,7 @@ final readonly class PromotionServices implements IPromotionServices
         private IAuthServices $authServices,
         private AwsS3Storage $s3Storage,
         private LoggerInterface $logger,
+        private IBlacklistServices $blacklistServices,
     ) {}
 
     public function getPromotion(array $promotionParam): array
@@ -485,6 +487,14 @@ final readonly class PromotionServices implements IPromotionServices
         $title = ($operation === 'update' && !$hasTitle)
             ? $this->nullableText($existing['data']['post_title'] ?? null, 180)
             : $this->nullableText($actionData['post_title'] ?? null, 180);
+
+        $blacklist = $this->blacklistServices->validateFields([
+            'post_title' => $title,
+            'post_content' => $content,
+        ]);
+        if (!$blacklist['valid']) {
+            return $this->blacklistServices->buildFailureResponse($blacklist);
+        }
 
         $existingValidUntil = $operation === 'update'
             ? $this->dateTimeText($existing['data']['valid_until'] ?? null)

@@ -8,6 +8,7 @@ use App\Dao\BusinessDao;
 use App\Dao\SubscriptionDao;
 use App\Dao\TenantDao;
 use App\Services\Interfaces\IAuthServices;
+use App\Services\Interfaces\INotificationServices;
 use App\Services\Interfaces\ISubscriptionServices;
 use App\Utils\AwsS3Storage;
 use Psr\Log\LoggerInterface;
@@ -24,6 +25,7 @@ final readonly class SubscriptionServices implements ISubscriptionServices
         private IAuthServices $authServices,
         private AwsS3Storage $s3Storage,
         private LoggerInterface $logger,
+        private INotificationServices $notificationServices,
     ) {}
 
     public function getSubscription(array $subscriptionParam): array
@@ -531,6 +533,18 @@ final readonly class SubscriptionServices implements ISubscriptionServices
                 }
             }
             $transaction->commit();
+            $this->notificationServices->dispatchEvent([
+                'notification_type' => 'SUBSCRIPTION_SUBMITTED',
+                'title' => 'Subscription payment proof submitted',
+                'message' => 'A subscription payment proof (#' . $subscriptionId . ') is awaiting review.',
+                'tenant_id' => $tenantId,
+                'actor_user_id' => $userId,
+                'exclude_user_id' => $userId,
+                'reference_type' => 'SUBSCRIPTION',
+                'reference_id' => $subscriptionId,
+                'route' => '/admin/subscriptions',
+                'platform_permission' => 'subscription.approve',
+            ]);
             return $proof;
         } catch (Throwable $exception) {
             if ($transaction->isActive()) {

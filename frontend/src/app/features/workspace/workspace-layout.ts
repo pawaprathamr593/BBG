@@ -20,6 +20,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { WorkspaceContextService } from '../../core/workspace/workspace-context.service';
 import { AuthService } from '../../core/auth/auth.service';
 import { UserProfileDrawerComponent } from '../../shared/user-profile-drawer/user-profile-drawer';
+import { NotificationBellComponent } from '../../shared/components/notification-bell/notification-bell.component';
 import { FilterDrawer } from '../../shared/filter-drawer/filter-drawer';
 import { WorkspaceNavIconComponent } from './workspace-nav-icon';
 import { getWorkspaceNavGroups, getWorkspaceNavItems } from './workspace-navigation';
@@ -33,6 +34,7 @@ import { getWorkspaceNavGroups, getWorkspaceNavItems } from './workspace-navigat
     RouterLink,
     RouterLinkActive,
     UserProfileDrawerComponent,
+    NotificationBellComponent,
     FilterDrawer,
     WorkspaceNavIconComponent,
   ],

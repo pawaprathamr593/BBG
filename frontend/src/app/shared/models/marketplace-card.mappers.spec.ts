@@ -48,7 +48,7 @@ describe('marketplace-card.mappers', () => {
       state: 'Maharashtra',
       country_code: 'IN',
       whatsapp_enabled: true,
-      whatsapp_number: '+91 98765 00001',
+      whatsapp_available: true,
     },
     distance_km: 4.5,
     popularity: { views: 20, likes: 5, engagements: 25 },
@@ -73,7 +73,7 @@ describe('marketplace-card.mappers', () => {
     expect(card.public_id).toBe('AbCdEf1234');
     expect(card.business.business_slug).toBe('hydrotech-traders');
     expect(card.business.whatsapp_enabled).toBe(true);
-    expect(card.business.whatsapp_number).toBe('+91 98765 00001');
+    expect(card.business.whatsapp_available).toBe(true);
     expect(card.business.country_code).toBe('IN');
     expect(card.popularity?.engagements).toBe(25);
   });
@@ -87,8 +87,6 @@ describe('marketplace-card.mappers', () => {
         business_description: 'Official storefront',
         category_id: 1,
         category_name: 'Machinery',
-        business_phone: null,
-        business_email: null,
         logo_path: 'https://cdn.example.com/logo.png',
         cover_image_path: null,
         city: 'Mumbai',
@@ -96,7 +94,7 @@ describe('marketplace-card.mappers', () => {
         postal_code: '400001',
         country_code: 'AE',
         whatsapp_enabled: true,
-        whatsapp_number: '+971 50 123 4567',
+        whatsapp_available: true,
         accept_online_orders: false,
         address: {
           address_line_1: null,
@@ -135,10 +133,10 @@ describe('marketplace-card.mappers', () => {
     expect(card.business.business_slug).toBe('storefront-official');
     expect(card.business.country_code).toBe('AE');
     expect(card.business.whatsapp_enabled).toBe(true);
-    expect(card.business.whatsapp_number).toBe('+971 50 123 4567');
+    expect(card.business.whatsapp_available).toBe(true);
   });
 
-  it('should clear whatsapp_number when storefront whatsapp_enabled is false', () => {
+  it('should clear whatsapp_available when storefront whatsapp_enabled is false', () => {
     const disabledContext: MarketplaceBusinessDetail = {
       business: {
         id: 7,
@@ -147,8 +145,6 @@ describe('marketplace-card.mappers', () => {
         business_description: null,
         category_id: null,
         category_name: null,
-        business_phone: null,
-        business_email: null,
         logo_path: null,
         cover_image_path: null,
         city: null,
@@ -156,7 +152,7 @@ describe('marketplace-card.mappers', () => {
         postal_code: null,
         country_code: 'IN',
         whatsapp_enabled: false,
-        whatsapp_number: '+919876543210',
+        whatsapp_available: false,
         accept_online_orders: false,
       },
       storefront: {
@@ -172,6 +168,6 @@ describe('marketplace-card.mappers', () => {
 
     const card = mapMarketplaceProductToCardModel(baseProduct, disabledContext);
     expect(card.business.whatsapp_enabled).toBe(false);
-    expect(card.business.whatsapp_number).toBeNull();
+    expect(card.business.whatsapp_available).toBe(false);
   });
 });

@@ -1508,6 +1508,268 @@ final readonly class AdminDao
             ORDER BY event_date ASC, metric ASC", $params, 'getAnalyticsTrends');
     }
 
+    public function getPlatformAnalyticsDashboard(
+        ConnectionInterface $db,
+        ?string $dateFrom,
+        ?string $dateTo,
+        ?string $prevFrom,
+        ?string $prevTo,
+        array $perms,
+    ): array {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        try {
+            $dateClause = static function (string $col, ?string $from, ?string $to, array &$params): string {
+                $parts = [];
+                if ($from !== null) {
+                    $parts[] = "{$col} >= :date_from";
+                    $params[':date_from'] = $from . ' 00:00:00';
+                }
+                if ($to !== null) {
+                    $parts[] = "{$col} <= :date_to";
+                    $params[':date_to'] = $to . ' 23:59:59';
+                }
+                return $parts ? (' AND ' . implode(' AND ', $parts)) : '';
+            };
+
+            $sections = [
+                'users' => null,
+                'businesses' => null,
+                'subscriptions' => null,
+                'commerce' => null,
+                'moderation' => null,
+            ];
+
+            if (!empty($perms['users'])) {
+                $p = [];
+                $w = $dateClause('created_on', $dateFrom, $dateTo, $p);
+                $totalUsers = (int) (($db->createCommand("SELECT COUNT(*) AS cnt FROM USERS WHERE status = 'A'")->queryOne() ?: [])['cnt'] ?? 0);
+                $newUsers = (int) (($db->createCommand("SELECT COUNT(*) AS cnt FROM USERS WHERE status = 'A' {$w}", $p)->queryOne() ?: [])['cnt'] ?? 0);
+                $prevNew = null;
+                if ($prevFrom !== null && $prevTo !== null) {
+                    $pp = [];
+                    $pw = $dateClause('created_on', $prevFrom, $prevTo, $pp);
+                    $prevNew = (int) (($db->createCommand("SELECT COUNT(*) AS cnt FROM USERS WHERE status = 'A' {$pw}", $pp)->queryOne() ?: [])['cnt'] ?? 0);
+                }
+                $statusRows = $db->createCommand(
+                    "SELECT account_status AS status, COUNT(*) AS count FROM USERS WHERE status = 'A' GROUP BY account_status ORDER BY count DESC",
+                )->queryAll();
+                $sections['users'] = [
+                    'summary' => [
+                        'total_users' => $totalUsers,
+                        'new_users' => $newUsers,
+                        'previous_new_users' => $prevNew,
+                    ],
+                    'by_status' => array_map(static fn (array $r): array => [
+                        'status' => (string) $r['status'],
+                        'count' => (int) $r['count'],
+                    ], $statusRows),
+                ];
+            }
+
+            if (!empty($perms['businesses'])) {
+                $p = [];
+                $w = $dateClause('created_on', $dateFrom, $dateTo, $p);
+                $bizSummary = $db->createCommand(
+                    "SELECT COUNT(*) AS total_businesses,
+                            SUM(CASE WHEN approval_status = 'APPROVED' THEN 1 ELSE 0 END) AS approved_businesses,
+                            SUM(CASE WHEN approval_status = 'PENDING' THEN 1 ELSE 0 END) AS pending_businesses,
+                            SUM(CASE WHEN approval_status = 'REJECTED' THEN 1 ELSE 0 END) AS rejected_businesses
+                     FROM BUSINESS_PROFILES WHERE status = 'A'",
+                )->queryOne() ?: [];
+                $newBiz = (int) (($db->createCommand("SELECT COUNT(*) AS cnt FROM BUSINESS_PROFILES WHERE status = 'A' {$w}", $p)->queryOne() ?: [])['cnt'] ?? 0);
+                $prevNewBiz = null;
+                if ($prevFrom !== null && $prevTo !== null) {
+                    $pp = [];
+                    $pw = $dateClause('created_on', $prevFrom, $prevTo, $pp);
+                    $prevNewBiz = (int) (($db->createCommand("SELECT COUNT(*) AS cnt FROM BUSINESS_PROFILES WHERE status = 'A' {$pw}", $pp)->queryOne() ?: [])['cnt'] ?? 0);
+                }
+
+                $topBusinesses = $db->createCommand(
+                    "SELECT bp.id, bp.business_name, bp.business_slug, bp.approval_status,
+                            COALESCE(c.category_name, 'General') AS category_name,
+                            (SELECT COUNT(*) FROM ORDERS o WHERE o.tenant_id = bp.tenant_id AND o.status = 'A' AND o.order_status NOT IN ('DRAFT', 'CANCELLED')) AS orders_count,
+                            (SELECT COALESCE(SUM(o.grand_total), 0) FROM ORDERS o WHERE o.tenant_id = bp.tenant_id AND o.status = 'A' AND o.order_status NOT IN ('DRAFT', 'CANCELLED')) AS gmv
+                     FROM BUSINESS_PROFILES bp
+                     LEFT JOIN CATEGORIES c ON c.id = bp.primary_category_id
+                     WHERE bp.status = 'A'
+                     ORDER BY gmv DESC, orders_count DESC, bp.id DESC
+                     LIMIT 10",
+                )->queryAll();
+
+                $byCategory = $db->createCommand(
+                    "SELECT COALESCE(c.category_name, 'Uncategorised') AS category_name, COUNT(bp.id) AS count
+                     FROM BUSINESS_PROFILES bp
+                     LEFT JOIN CATEGORIES c ON c.id = bp.primary_category_id
+                     WHERE bp.status = 'A'
+                     GROUP BY category_name
+                     ORDER BY count DESC
+                     LIMIT 8",
+                )->queryAll();
+
+                $sections['businesses'] = [
+                    'summary' => [
+                        'total_businesses' => (int) ($bizSummary['total_businesses'] ?? 0),
+                        'approved_businesses' => (int) ($bizSummary['approved_businesses'] ?? 0),
+                        'pending_businesses' => (int) ($bizSummary['pending_businesses'] ?? 0),
+                        'rejected_businesses' => (int) ($bizSummary['rejected_businesses'] ?? 0),
+                        'new_businesses' => $newBiz,
+                        'previous_new_businesses' => $prevNewBiz,
+                    ],
+                    'by_category' => array_map(static fn (array $r): array => [
+                        'category_name' => (string) $r['category_name'],
+                        'count' => (int) $r['count'],
+                    ], $byCategory),
+                    'top_businesses' => array_map(static fn (array $r): array => [
+                        'id' => (int) $r['id'],
+                        'business_name' => (string) $r['business_name'],
+                        'business_slug' => (string) $r['business_slug'],
+                        'approval_status' => (string) $r['approval_status'],
+                        'category_name' => (string) $r['category_name'],
+                        'orders_count' => (int) $r['orders_count'],
+                        'gmv' => round((float) $r['gmv'], 2),
+                    ], $topBusinesses),
+                ];
+            }
+
+            if (!empty($perms['subscriptions'])) {
+                $subSummary = $db->createCommand(
+                    "SELECT COUNT(*) AS total_subscriptions,
+                            SUM(CASE WHEN subscription_status = 'ACTIVE' THEN 1 ELSE 0 END) AS active_subscriptions,
+                            SUM(CASE WHEN subscription_status = 'PENDING_REVIEW' THEN 1 ELSE 0 END) AS pending_subscriptions
+                     FROM TENANT_SUBSCRIPTIONS WHERE status = 'A'",
+                )->queryOne() ?: [];
+                $byPlan = $db->createCommand(
+                    "SELECT pl.plan_name, COUNT(ts.id) AS count
+                     FROM TENANT_SUBSCRIPTIONS ts
+                     INNER JOIN PLANS pl ON pl.id = ts.plan_id
+                     WHERE ts.status = 'A' AND ts.subscription_status = 'ACTIVE'
+                     GROUP BY pl.id, pl.plan_name
+                     ORDER BY count DESC",
+                )->queryAll();
+                $p = [];
+                $w = $dateClause('created_on', $dateFrom, $dateTo, $p);
+                $proofRow = $db->createCommand(
+                    "SELECT SUM(CASE WHEN review_status = 'APPROVED' THEN 1 ELSE 0 END) AS approved_proofs,
+                            SUM(CASE WHEN review_status = 'PENDING' THEN 1 ELSE 0 END) AS pending_proofs
+                     FROM SUBSCRIPTION_PAYMENT_PROOFS WHERE status = 'A' {$w}",
+                    $p,
+                )->queryOne() ?: [];
+
+                $sections['subscriptions'] = [
+                    'summary' => [
+                        'total_subscriptions' => (int) ($subSummary['total_subscriptions'] ?? 0),
+                        'active_subscriptions' => (int) ($subSummary['active_subscriptions'] ?? 0),
+                        'pending_subscriptions' => (int) ($subSummary['pending_subscriptions'] ?? 0),
+                        'approved_proofs' => (int) ($proofRow['approved_proofs'] ?? 0),
+                        'pending_proofs' => (int) ($proofRow['pending_proofs'] ?? 0),
+                    ],
+                    'by_plan' => array_map(static fn (array $r): array => [
+                        'plan_name' => (string) $r['plan_name'],
+                        'count' => (int) $r['count'],
+                    ], $byPlan),
+                ];
+            }
+
+            if (!empty($perms['commerce'])) {
+                $p = [];
+                $w = $dateClause('ordered_on', $dateFrom, $dateTo, $p);
+                $ordSummary = $db->createCommand(
+                    "SELECT COUNT(*) AS total_orders,
+                            COALESCE(SUM(grand_total), 0) AS total_gmv,
+                            COALESCE(AVG(grand_total), 0) AS avg_order_value
+                     FROM ORDERS WHERE status = 'A' AND order_status NOT IN ('DRAFT', 'CANCELLED') {$w}",
+                    $p,
+                )->queryOne() ?: [];
+                $prevGmv = null;
+                if ($prevFrom !== null && $prevTo !== null) {
+                    $pp = [];
+                    $pw = $dateClause('ordered_on', $prevFrom, $prevTo, $pp);
+                    $prevRow = $db->createCommand(
+                        "SELECT COALESCE(SUM(grand_total), 0) AS total_gmv
+                         FROM ORDERS WHERE status = 'A' AND order_status NOT IN ('DRAFT', 'CANCELLED') {$pw}",
+                        $pp,
+                    )->queryOne() ?: [];
+                    $prevGmv = round((float) ($prevRow['total_gmv'] ?? 0), 2);
+                }
+
+                $lifecycleRows = $db->createCommand(
+                    "SELECT order_status, COUNT(*) AS count FROM ORDERS WHERE status = 'A' {$w} GROUP BY order_status",
+                    $p,
+                )->queryAll();
+                $counts = ['DRAFT' => 0, 'PENDING' => 0, 'CONFIRMED' => 0, 'PROCESSING' => 0, 'COMPLETED' => 0, 'CANCELLED' => 0];
+                $allOrders = 0;
+                foreach ($lifecycleRows as $lr) {
+                    $st = strtoupper((string) $lr['order_status']);
+                    $cnt = (int) $lr['count'];
+                    $counts[$st] = ($counts[$st] ?? 0) + $cnt;
+                    $allOrders += $cnt;
+                }
+                $stages = [];
+                foreach ($counts as $st => $cnt) {
+                    $stages[] = [
+                        'stage' => $st,
+                        'count' => $cnt,
+                        'percent' => $allOrders > 0 ? round(($cnt / $allOrders) * 100, 1) : 0.0,
+                    ];
+                }
+
+                $ep = [];
+                $ew = $dateClause('created_on', $dateFrom, $dateTo, $ep);
+                $totalEnq = (int) (($db->createCommand("SELECT COUNT(*) AS cnt FROM CUSTOMER_ENQUIRIES WHERE status = 'A' {$ew}", $ep)->queryOne() ?: [])['cnt'] ?? 0);
+                $totalPromos = (int) (($db->createCommand("SELECT COUNT(*) AS cnt FROM PROMOTIONAL_POSTS WHERE status = 'A'")->queryOne() ?: [])['cnt'] ?? 0);
+
+                $sections['commerce'] = [
+                    'summary' => [
+                        'total_orders' => (int) ($ordSummary['total_orders'] ?? 0),
+                        'total_gmv' => round((float) ($ordSummary['total_gmv'] ?? 0), 2),
+                        'avg_order_value' => round((float) ($ordSummary['avg_order_value'] ?? 0), 2),
+                        'previous_gmv' => $prevGmv,
+                        'total_enquiries' => $totalEnq,
+                        'total_promotions' => $totalPromos,
+                    ],
+                    'order_lifecycle' => [
+                        'total' => $allOrders,
+                        'stages' => $stages,
+                    ],
+                ];
+            }
+
+            if (!empty($perms['moderation'])) {
+                $modRows = $db->createCommand(
+                    "SELECT report_status, COUNT(*) AS count FROM CONTENT_REPORTS WHERE status = 'A' GROUP BY report_status",
+                )->queryAll();
+                $open = 0;
+                $resolved = 0;
+                foreach ($modRows as $mr) {
+                    $st = strtoupper((string) $mr['report_status']);
+                    if ($st === 'OPEN') $open += (int) $mr['count'];
+                    else $resolved += (int) $mr['count'];
+                }
+                $sections['moderation'] = [
+                    'summary' => [
+                        'open_reports' => $open,
+                        'resolved_reports' => $resolved,
+                        'total_reports' => $open + $resolved,
+                    ],
+                ];
+            }
+
+            $trendStart = $dateFrom ?? date('Y-m-d', strtotime('-29 days'));
+            $trendEnd = $dateTo ?? date('Y-m-d');
+            $trendsRes = $this->getAnalyticsTrends($db, $trendStart, $trendEnd);
+            $trends = $trendsRes['status'] === 'SUCCESS' ? $trendsRes['data'] : [];
+
+            $resArr['status'] = 'SUCCESS';
+            $resArr['data'] = [
+                'sections' => $sections,
+                'trends' => $trends,
+            ];
+            return $resArr;
+        } catch (Throwable $e) {
+            return $this->error('getPlatformAnalyticsDashboard', $e);
+        }
+    }
+
     public function getModerationQueue(ConnectionInterface $db, int $limit, int $offset): array
     {
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
@@ -1624,6 +1886,102 @@ final readonly class AdminDao
             $resArr['data'] = is_array($row) ? $row : [];
         } catch (Throwable $exception) {
             return $this->error($operation, $exception);
+        }
+        return $resArr;
+    }
+
+    public function listPlatformContent(ConnectionInterface $db): array
+    {
+        return $this->many(
+            $db,
+            "SELECT id, content_key, title, draft_body, published_body, content_status, published_by, published_on, updated_by, updated_on
+             FROM PLATFORM_CONTENT
+             WHERE status = 'A'
+             ORDER BY content_key ASC",
+            [],
+            'listPlatformContent',
+        );
+    }
+
+    public function upsertPlatformContent(
+        ConnectionInterface $db,
+        string $contentKey,
+        string $title,
+        string $sanitizedBody,
+        bool $publish,
+        int $adminUserId,
+    ): array {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        try {
+            $existing = $db->createCommand(
+                "SELECT id, published_body, published_by, published_on FROM PLATFORM_CONTENT WHERE content_key = :key AND status = 'A' LIMIT 1",
+                [':key' => $contentKey],
+            )->queryOne();
+
+            if (is_array($existing) && !empty($existing['id'])) {
+                $id = (int) $existing['id'];
+                $publishedBody = $publish ? $sanitizedBody : ($existing['published_body'] ?? null);
+                $contentStatus = $publish ? 'PUBLISHED' : ($publishedBody !== null ? 'PUBLISHED' : 'DRAFT');
+                $db->createCommand(
+                    "UPDATE PLATFORM_CONTENT
+                     SET title = :title,
+                         draft_body = :draft_body,
+                         published_body = :published_body,
+                         content_status = :content_status,
+                         published_by = CASE WHEN :publish_flag = 1 THEN :published_by ELSE published_by END,
+                         published_on = CASE WHEN :publish_flag2 = 1 THEN CURRENT_TIMESTAMP ELSE published_on END,
+                         updated_by = :updated_by
+                     WHERE id = :id",
+                    [
+                        ':title' => $title,
+                        ':draft_body' => $sanitizedBody,
+                        ':published_body' => $publishedBody,
+                        ':content_status' => $contentStatus,
+                        ':publish_flag' => $publish ? 1 : 0,
+                        ':publish_flag2' => $publish ? 1 : 0,
+                        ':published_by' => $adminUserId,
+                        ':updated_by' => $adminUserId,
+                        ':id' => $id,
+                    ],
+                )->execute();
+            } else {
+                $contentStatus = $publish ? 'PUBLISHED' : 'DRAFT';
+                $db->createCommand(
+                    "INSERT INTO PLATFORM_CONTENT
+                     (content_key, title, draft_body, published_body, content_status, published_by, published_on, status, created_by, updated_by)
+                     VALUES (:key, :title, :draft_body, :published_body, :content_status, :published_by, :published_on, 'A', :created_by, :updated_by)",
+                    [
+                        ':key' => $contentKey,
+                        ':title' => $title,
+                        ':draft_body' => $sanitizedBody,
+                        ':published_body' => $publish ? $sanitizedBody : null,
+                        ':content_status' => $contentStatus,
+                        ':published_by' => $publish ? $adminUserId : null,
+                        ':published_on' => $publish ? gmdate('Y-m-d H:i:s') : null,
+                        ':created_by' => $adminUserId,
+                        ':updated_by' => $adminUserId,
+                    ],
+                )->execute();
+                $id = (int) $db->getLastInsertId();
+            }
+
+            $db->createCommand(
+                "INSERT INTO AUDIT_LOGS (user_id, action_name, entity_type, entity_id, new_values, status, created_by, updated_by)
+                 VALUES (:user_id, :action_name, 'PLATFORM_CONTENT', :entity_id, :new_values, 'A', :created_by, :updated_by)",
+                [
+                    ':user_id' => $adminUserId,
+                    ':action_name' => $publish ? 'PLATFORM_CONTENT_PUBLISHED' : 'PLATFORM_CONTENT_DRAFT_SAVED',
+                    ':entity_id' => $id,
+                    ':new_values' => json_encode(['content_key' => $contentKey, 'title' => $title, 'published' => $publish], JSON_UNESCAPED_SLASHES),
+                    ':created_by' => $adminUserId,
+                    ':updated_by' => $adminUserId,
+                ],
+            )->execute();
+
+            $resArr['status'] = 'SUCCESS';
+            $resArr['data'] = ['id' => $id, 'content_key' => $contentKey, 'content_status' => $contentStatus];
+        } catch (Throwable $exception) {
+            return $this->error('upsertPlatformContent', $exception);
         }
         return $resArr;
     }

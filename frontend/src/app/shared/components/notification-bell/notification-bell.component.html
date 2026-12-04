@@ -1,0 +1,172 @@
+@if (auth.isAuthenticated()) {
+  <div class="notif-bell-wrap">
+    <button
+      type="button"
+      class="notif-trigger"
+      [class.is-open]="open()"
+      [attr.aria-expanded]="open()"
+      aria-haspopup="dialog"
+      aria-label="Notifications"
+      (click)="togglePanel($event)"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 1 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0v1a3 3 0 1 1-6 0v-1m6 0H9"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+      @if (unreadBadge()) {
+        <span class="notif-badge" aria-live="polite">{{ unreadBadge() }}</span>
+      }
+    </button>
+
+    @if (open()) {
+      <section class="notif-panel" role="dialog" aria-label="Notifications center">
+        <header class="notif-panel-header">
+          <div class="notif-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              [class.is-active]="activeTab() === 'feed'"
+              [attr.aria-selected]="activeTab() === 'feed'"
+              (click)="selectTab('feed')"
+            >
+              Notifications
+              @if (webPush.unreadCount() > 0) {
+                <span class="tab-count">{{ webPush.unreadCount() }}</span>
+              }
+            </button>
+            <button
+              type="button"
+              role="tab"
+              [class.is-active]="activeTab() === 'settings'"
+              [attr.aria-selected]="activeTab() === 'settings'"
+              (click)="selectTab('settings')"
+            >
+              Push & Preferences
+            </button>
+          </div>
+          @if (activeTab() === 'feed' && webPush.unreadCount() > 0) {
+            <button type="button" class="mark-all-btn" (click)="webPush.markAllAsRead()">
+              Mark all read
+            </button>
+          }
+        </header>
+
+        @if (activeTab() === 'feed') {
+          @if (webPush.supported() && !webPush.subscribed() && webPush.permission() !== 'denied') {
+            <div class="push-cta">
+              <div class="push-cta-copy">
+                <strong>Enable device push alerts</strong>
+                <p>Receive instant alerts for enquiries, orders, and approvals even when BBG is closed.</p>
+              </div>
+              <button
+                type="button"
+                class="push-cta-btn"
+                [disabled]="webPush.busy()"
+                (click)="webPush.enablePush()"
+              >
+                {{ webPush.busy() ? 'Enabling…' : 'Enable' }}
+              </button>
+            </div>
+          } @else if (webPush.permission() === 'denied') {
+            <div class="push-blocked-note" role="status">
+              Browser notifications are blocked. Allow notifications for this site in your browser settings to receive push alerts.
+            </div>
+          }
+
+          <div class="notif-list">
+            @if (webPush.loadingNotifications()) {
+              <div class="notif-empty">Loading notifications…</div>
+            } @else if (webPush.notificationsError()) {
+              <div class="notif-empty error">{{ webPush.notificationsError() }}</div>
+            } @else if (webPush.notifications().length === 0) {
+              <div class="notif-empty">You are all caught up. No notifications yet.</div>
+            } @else {
+              @for (item of webPush.notifications(); track item.id) {
+                <button
+                  type="button"
+                  class="notif-item"
+                  [class.is-unread]="!item.is_read"
+                  (click)="onNotificationClick(item)"
+                >
+                  <div class="notif-item-top">
+                    <span class="notif-item-title">{{ item.title }}</span>
+                    <span class="notif-item-time">{{ formatRelativeTime(item.created_on) }}</span>
+                  </div>
+                  <p class="notif-item-body">{{ item.message }}</p>
+                </button>
+              }
+            }
+          </div>
+        } @else {
+          <div class="notif-settings">
+            <div class="push-device-card">
+              <div>
+                <strong>This browser</strong>
+                <p>{{ webPush.statusLabel() }}</p>
+              </div>
+              @if (webPush.supported()) {
+                @if (webPush.subscribed()) {
+                  <button
+                    type="button"
+                    class="secondary-btn"
+                    [disabled]="webPush.busy()"
+                    (click)="webPush.disablePush()"
+                  >
+                    Turn off
+                  </button>
+                } @else {
+                  <button
+                    type="button"
+                    class="primary-btn"
+                    [disabled]="webPush.busy() || webPush.permission() === 'denied'"
+                    (click)="webPush.enablePush()"
+                  >
+                    Turn on
+                  </button>
+                }
+              }
+            </div>
+
+            <div class="pref-table">
+              <div class="pref-head">
+                <span>Category</span>
+                <span>Push</span>
+                <span>In-App</span>
+              </div>
+              @for (cat of categories; track cat.type) {
+                <div class="pref-row">
+                  <span class="pref-label">
+                    {{ cat.label }}
+                    @if (cat.mandatory) {
+                      <small>Required</small>
+                    }
+                  </span>
+                  <input
+                    type="checkbox"
+                    [attr.aria-label]="cat.label + ' push notifications'"
+                    [checked]="cat.mandatory || isPreferenceEnabled(cat.type, 'PUSH')"
+                    [disabled]="!!cat.mandatory"
+                    (change)="togglePreference(cat.type, 'PUSH', $event)"
+                  />
+                  <input
+                    type="checkbox"
+                    [attr.aria-label]="cat.label + ' in-app notifications'"
+                    [checked]="cat.mandatory || isPreferenceEnabled(cat.type, 'IN_APP')"
+                    [disabled]="!!cat.mandatory"
+                    (change)="togglePreference(cat.type, 'IN_APP', $event)"
+                  />
+                </div>
+              }
+            </div>
+          </div>
+        }
+      </section>
+    }
+  </div>
+}

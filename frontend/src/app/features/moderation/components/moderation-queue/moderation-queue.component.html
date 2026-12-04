@@ -1,0 +1,119 @@
+<main class="module-page" aria-label="Content moderation queue">
+  <header class="page-heading">
+    <div>
+      <p class="eyebrow">
+        {{ scope() === 'ADMIN' ? 'PLATFORM ADMINISTRATION / MODERATION' : 'BUSINESS WORKSPACE / MODERATION' }}
+      </p>
+      <h1>{{ scope() === 'ADMIN' ? 'Platform Content Moderation' : 'Business Content Moderation' }}</h1>
+      <p class="intro">
+        {{
+          scope() === 'ADMIN'
+            ? 'Review reported businesses, products, promotions, reviews, and comments across the platform.'
+            : 'Review and moderate reports concerning your business, products, promotions, reviews, and comments.'
+        }}
+      </p>
+    </div>
+    <div class="heading-buttons">
+      <button type="button" class="refresh" [disabled]="loading()" (click)="load()">
+        ↻ Refresh
+      </button>
+    </div>
+  </header>
+
+  <form class="moderation-filters" (ngSubmit)="applyFilters()">
+    <input
+      type="search"
+      name="search"
+      placeholder="Search by title, content, business, or reporter..."
+      [ngModel]="search()"
+      (ngModelChange)="search.set($event)"
+    />
+
+    <select
+      name="contentType"
+      [ngModel]="contentType()"
+      (ngModelChange)="contentType.set($event); applyFilters()"
+    >
+      <option value="">All content types</option>
+      <option value="BUSINESS">Business</option>
+      <option value="PRODUCT">Product</option>
+      <option value="POST">Promotion</option>
+      <option value="REVIEW">Review</option>
+      <option value="COMMENT">Comment</option>
+    </select>
+
+    <select
+      name="reportStatus"
+      [ngModel]="reportStatus()"
+      (ngModelChange)="reportStatus.set($event); applyFilters()"
+    >
+      <option value="">All statuses</option>
+      @for (st of statuses; track st) {
+        <option [value]="st">{{ st }}</option>
+      }
+    </select>
+
+    <select
+      name="reportReason"
+      [ngModel]="reportReason()"
+      (ngModelChange)="reportReason.set($event); applyFilters()"
+    >
+      <option value="">All reasons</option>
+      @for (reason of reasons; track reason.code) {
+        <option [value]="reason.code">{{ reason.label }}</option>
+      }
+    </select>
+
+    <input
+      type="date"
+      name="dateFrom"
+      aria-label="From date"
+      [ngModel]="dateFrom()"
+      (ngModelChange)="dateFrom.set($event); applyFilters()"
+    />
+    <input
+      type="date"
+      name="dateTo"
+      aria-label="To date"
+      [ngModel]="dateTo()"
+      (ngModelChange)="dateTo.set($event); applyFilters()"
+    />
+
+    <div class="filter-actions">
+      <button type="submit" class="bbg-btn-primary">Filter</button>
+      <button type="button" class="bbg-btn-secondary" (click)="resetFilters()">Reset</button>
+    </div>
+  </form>
+
+  @if (loading() && !items().length) {
+    <section class="state-panel" role="status">
+      <app-skeleton-loader variant="table-row" [count]="5" />
+    </section>
+  } @else if (error()) {
+    <section class="state-panel error" role="alert">
+      <strong>Unable to load moderation reports</strong>
+      <p>{{ error() }}</p>
+      <button type="button" class="bbg-btn-secondary" (click)="load()">Try again</button>
+    </section>
+  } @else {
+    <app-workspace-records-module
+      heading="Moderation Reports"
+      [cards]="recordCardModels()"
+      [totalItems]="total()"
+      [currentPage]="page()"
+      [pageCount]="totalPages()"
+      [pageSize]="pageSize()"
+      [loading]="loading()"
+      (pageChange)="goToPage($event)"
+      (pageSizeChange)="onPageSizeChange($event)"
+      (detailRequested)="openRecordDetails($event)"
+    />
+  }
+</main>
+
+<app-report-details-dialog
+  [reportId]="selectedReportId()"
+  [scope]="scope()"
+  (closed)="closeDetails()"
+  (actionApplied)="onActionApplied()"
+/>

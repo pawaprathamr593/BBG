@@ -30,6 +30,69 @@ export interface DashboardTenant {
   publication_status?: string | null;
 }
 
+export interface AnalyticsMetricPair {
+  total: number;
+  unique: number;
+}
+
+export interface AnalyticsMetricsMap {
+  enquiries: AnalyticsMetricPair;
+  product_reviews: AnalyticsMetricPair;
+  whatsapp_initiations: AnalyticsMetricPair;
+  promotion_comments: AnalyticsMetricPair;
+  promotion_reactions: AnalyticsMetricPair;
+  product_views: AnalyticsMetricPair;
+  promotion_views: AnalyticsMetricPair;
+}
+
+export interface AnalyticsTimeSeriesPoint {
+  date: string;
+  product_views: number;
+  promotion_views: number;
+  enquiries: number;
+  product_reviews: number;
+  whatsapp_initiations: number;
+}
+
+export interface AnalyticsTopProduct {
+  id: number;
+  product_name: string;
+  views_count: number;
+  enquiries_count: number;
+  reviews_count: number;
+}
+
+export interface AnalyticsTopPromotion {
+  id: number;
+  post_title: string;
+  views_count: number;
+  comments_count: number;
+  reactions_count: number;
+}
+
+export interface AnalyticsActivityItem {
+  event_type: 'ENQUIRY' | 'WHATSAPP' | 'REVIEW' | 'COMMENT' | 'REACTION' | string;
+  title: string;
+  occurred_on: string;
+}
+
+export interface BusinessEngagementAnalytics {
+  tenant_id: number;
+  date_from: string | null;
+  date_to: string | null;
+  metrics: AnalyticsMetricsMap;
+  previous_metrics: AnalyticsMetricsMap | null;
+  enquiry_breakdown: {
+    PENDING: number;
+    RESPONDED: number;
+    CLOSED: number;
+  };
+  time_series: AnalyticsTimeSeriesPoint[];
+  top_products: AnalyticsTopProduct[];
+  top_promotions: AnalyticsTopPromotion[];
+  recent_activity: AnalyticsActivityItem[];
+}
+
 export interface DashboardApiResponse<T> {
   status: 'SUCCESS' | 'FAILED' | 'EXCEPTION';
   msgArr: string[];
@@ -102,6 +165,80 @@ export class DashboardApiService {
     return response.data;
   }
 
+  async getBusinessAnalytics<T = BusinessEngagementAnalytics>(
+    tenantId: number,
+    options?: {
+      period?: string;
+      date_from?: string;
+      date_to?: string;
+      order_status?: string;
+      payment_status?: string;
+      order_channel?: string;
+    },
+  ): Promise<T> {
+    const response = await firstValueFrom(
+      this.http.post<DashboardApiResponse<T>>(
+        `${this.apiBaseUrl}/api/v1/dashboard/business/analytics`,
+        {
+          dashboardParam: {
+            actionData: {
+              tenant_id: tenantId,
+              ...(options?.period ? { period: options.period } : {}),
+              ...(options?.date_from ? { date_from: options.date_from } : {}),
+              ...(options?.date_to ? { date_to: options.date_to } : {}),
+              ...(options?.order_status ? { order_status: options.order_status } : {}),
+              ...(options?.payment_status ? { payment_status: options.payment_status } : {}),
+              ...(options?.order_channel ? { order_channel: options.order_channel } : {}),
+            },
+          },
+        },
+      ),
+    );
+    if (response.status !== 'SUCCESS' || !response.data || Array.isArray(response.data)) {
+      throw new Error(
+        response.msgArr?.join(' ') || 'Business analytics are unavailable for this workspace.',
+      );
+    }
+    return response.data;
+  }
+
+  async exportBusinessAnalytics<T>(
+    tenantId: number,
+    format: 'pdf' | 'xlsx' | 'csv',
+    options?: {
+      period?: string;
+      date_from?: string;
+      date_to?: string;
+      order_status?: string;
+      payment_status?: string;
+      order_channel?: string;
+    },
+  ): Promise<T> {
+    const response = await firstValueFrom(
+      this.http.post<DashboardApiResponse<T>>(
+        `${this.apiBaseUrl}/api/v1/dashboard/business/analytics/export`,
+        {
+          dashboardParam: {
+            actionData: {
+              tenant_id: tenantId,
+              format,
+              ...(options?.period ? { period: options.period } : {}),
+              ...(options?.date_from ? { date_from: options.date_from } : {}),
+              ...(options?.date_to ? { date_to: options.date_to } : {}),
+              ...(options?.order_status ? { order_status: options.order_status } : {}),
+              ...(options?.payment_status ? { payment_status: options.payment_status } : {}),
+              ...(options?.order_channel ? { order_channel: options.order_channel } : {}),
+            },
+          },
+        },
+      ),
+    );
+    if (response.status !== 'SUCCESS' || !response.data || Array.isArray(response.data)) {
+      throw new Error(response.msgArr?.join(' ') || 'Unable to export analytics report.');
+    }
+    return response.data;
+  }
+
   async getPlatformSummary(): Promise<Record<string, number>> {
     const response = await firstValueFrom(
       this.http.post<DashboardApiResponse<Record<string, number>>>(
@@ -111,6 +248,62 @@ export class DashboardApiService {
     );
     if (response.status !== 'SUCCESS' || !response.data || Array.isArray(response.data)) {
       throw new Error(response.msgArr?.join(' ') || 'Platform analytics summary is unavailable.');
+    }
+    return response.data;
+  }
+
+  async getPlatformAnalyticsDashboard<T>(options?: {
+    period?: string;
+    date_from?: string;
+    date_to?: string;
+  }): Promise<T> {
+    const response = await firstValueFrom(
+      this.http.post<DashboardApiResponse<T>>(
+        `${this.apiBaseUrl}/api/v1/admin/analytics/dashboard`,
+        {
+          adminParam: {
+            actionType: 'getPlatformAnalyticsDashboard',
+            actionData: {
+              ...(options?.period ? { period: options.period } : {}),
+              ...(options?.date_from ? { date_from: options.date_from } : {}),
+              ...(options?.date_to ? { date_to: options.date_to } : {}),
+            },
+          },
+        },
+      ),
+    );
+    if (response.status !== 'SUCCESS' || !response.data || Array.isArray(response.data)) {
+      throw new Error(response.msgArr?.join(' ') || 'Platform analytics are unavailable.');
+    }
+    return response.data;
+  }
+
+  async exportPlatformAnalytics<T>(
+    format: 'pdf' | 'xlsx' | 'csv',
+    options?: {
+      period?: string;
+      date_from?: string;
+      date_to?: string;
+    },
+  ): Promise<T> {
+    const response = await firstValueFrom(
+      this.http.post<DashboardApiResponse<T>>(
+        `${this.apiBaseUrl}/api/v1/admin/analytics/export`,
+        {
+          adminParam: {
+            actionType: 'exportPlatformAnalytics',
+            actionData: {
+              format,
+              ...(options?.period ? { period: options.period } : {}),
+              ...(options?.date_from ? { date_from: options.date_from } : {}),
+              ...(options?.date_to ? { date_to: options.date_to } : {}),
+            },
+          },
+        },
+      ),
+    );
+    if (response.status !== 'SUCCESS' || !response.data || Array.isArray(response.data)) {
+      throw new Error(response.msgArr?.join(' ') || 'Unable to export platform analytics.');
     }
     return response.data;
   }

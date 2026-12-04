@@ -131,6 +131,18 @@
       />
     }
 
+    @if (section() === 'analytics' && activeTenantId(); as tId) {
+      <app-business-analytics-dashboard [tenantId]="tId" />
+    }
+
+    @if (section() === 'enquiries') {
+      <app-enquiry-inbox
+        [tenantId]="activeTenantId()"
+        [canReply]="activeTenantId() ? can('enquiry.update') : true"
+        [canClose]="activeTenantId() ? can('enquiry.update') : false"
+      />
+    }
+
     @if (section() === 'subscription-approval') {
       <app-admin-subscription-review [canApprove]="can('subscription.approve')" />
     }
@@ -149,8 +161,8 @@
         (refreshRequested)="load()"
       />
     }
-    @if (section() === 'platform-analytics' && analyticsTrends().length) {
-      <app-platform-analytics-module [points]="analyticsTrends()" />
+    @if (section() === 'platform-analytics') {
+      <app-platform-analytics-module />
     }
     @if (section() === 'moderation' && moderationHistoryItems().length) {
       <app-moderation-history-module [items]="moderationHistoryItems()" />
@@ -168,6 +180,8 @@
       section() !== 'subscriptions' &&
       section() !== 'subscription-approval' &&
       section() !== 'business-approval' &&
+      section() !== 'enquiries' &&
+      section() !== 'analytics' &&
       (filteredItems().length || totalItems() > 0)
     ) {
       <app-workspace-records-module
@@ -197,6 +211,8 @@
       section() !== 'subscriptions' &&
       section() !== 'subscription-approval' &&
       section() !== 'business-approval' &&
+      section() !== 'enquiries' &&
+      section() !== 'analytics' &&
       !summaryEntries().length
     ) {
       <section class="state-panel empty">
@@ -718,18 +734,6 @@
                     <span class="item-label">Customer Name</span>
                     <span class="item-value" [class.is-empty]="!hasDisplayValue(enquiry['customer_name'])">
                       {{ displayText(enquiry['customer_name']) }}
-                    </span>
-                  </div>
-                  <div class="bbg-detail-item">
-                    <span class="item-label">Customer Email</span>
-                    <span class="item-value" [class.is-empty]="!hasDisplayValue(enquiry['customer_email'])">
-                      {{ displayText(enquiry['customer_email']) }}
-                    </span>
-                  </div>
-                  <div class="bbg-detail-item">
-                    <span class="item-label">Customer Mobile</span>
-                    <span class="item-value" [class.is-empty]="!hasDisplayValue(enquiry['customer_mobile'])">
-                      {{ displayText(enquiry['customer_mobile']) }}
                     </span>
                   </div>
                 }

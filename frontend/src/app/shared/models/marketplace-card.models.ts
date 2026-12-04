@@ -22,6 +22,7 @@ export interface BusinessCardModel {
   state: string | null;
   country_code?: string | null;
   whatsapp_enabled: boolean;
+  whatsapp_available?: boolean;
   whatsapp_number?: string | null;
   accept_online_orders: boolean;
   featured?: boolean;
@@ -58,6 +59,7 @@ export interface ProductCardModel {
     state?: string | null;
     country_code?: string | null;
     whatsapp_enabled?: boolean;
+    whatsapp_available?: boolean;
     whatsapp_number?: string | null;
   };
   distance_km?: number;

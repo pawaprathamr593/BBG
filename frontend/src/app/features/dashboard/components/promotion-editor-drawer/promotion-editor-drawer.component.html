@@ -1,0 +1,42 @@
+<app-workspace-drawer
+  [open]="open()"
+  title="Edit promotional post"
+  description="Update your promotion details and manage media attachments."
+  eyebrow="PROMOTIONS"
+  width="wide"
+  (closed)="close()"
+>
+  @if (loading()) {
+    <p class="bbg-field-hint" role="status">Loading promotion details…</p>
+  } @else {
+    <app-promotion-composer-module
+      [isEditing]="true"
+      [title]="promotionTitle()"
+      [content]="promotionContent()"
+      [validUntil]="promotionValidUntil()"
+      [files]="promotionFiles()"
+      [previews]="promotionMediaPreviews()"
+      [existingMedia]="existingPromotionMedia()"
+      [stagedPrimaryIndex]="stagedPromotionPrimaryIndex()"
+      [busy]="promotionMediaBusy()"
+      [progress]="promotionUploadProgress()"
+      [error]="promotionError()"
+      [canSubmit]="canUpdate()"
+      [titleMatches]="blacklist.matchesFor('post_title')"
+      [contentMatches]="blacklist.matchesFor('post_content')"
+      [blacklistItems]="blacklist.detectedItems()"
+      (titleInput)="setPromotionField('title', $event)"
+      (contentInput)="setPromotionField('content', $event)"
+      (validUntilInput)="setPromotionField('validUntil', $event)"
+      (filesSelected)="selectPromotionMedia($event)"
+      (dragOver)="allowPromotionMediaDrop($event)"
+      (filesDropped)="dropPromotionMedia($event)"
+      (fileRemoved)="removePromotionMedia($event)"
+      (existingMediaRemoved)="removeExistingPromotionMedia($event)"
+      (existingMediaPrimary)="setExistingPromotionPrimary($event)"
+      (stagedPrimaryChanged)="setStagedPromotionPrimary($event)"
+      (cancel)="close()"
+      (submit)="submitPromotion()"
+    />
+  }
+</app-workspace-drawer>

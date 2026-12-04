@@ -1,0 +1,21 @@
+@if (items().length > 0) {
+  <section class="blacklist-alert" role="alert" aria-live="polite">
+    <div class="blacklist-alert-head">
+      <span class="blacklist-alert-icon" aria-hidden="true">⚠</span>
+      <div>
+        <strong>Restricted words detected</strong>
+        <p>{{ message() }}</p>
+      </div>
+    </div>
+
+    <ul class="blacklist-term-list">
+      @for (item of items(); track item.field + ':' + item.term) {
+        <li>
+          <span><strong>Detected term:</strong> <mark class="bw-chip">{{ item.term }}</mark></span>
+          <span><strong>Field:</strong> {{ item.fieldLabel }}</span>
+          <span><strong>Action:</strong> Replace or remove this term.</span>
+        </li>
+      }
+    </ul>
+  </section>
+}

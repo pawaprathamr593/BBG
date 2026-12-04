@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import type { CardMediaModel, ProductCardModel } from '../../models/marketplace-card.models';
 import { WhatsAppService } from '../../../core/whatsapp/whatsapp.service';
+import { ContentReportModalService } from '../../../features/moderation/services/content-report-modal.service';
 
 @Component({
   selector: 'app-product-card',
@@ -21,6 +22,7 @@ import { WhatsAppService } from '../../../core/whatsapp/whatsapp.service';
 })
 export class ProductCardComponent {
   private readonly whatsApp = inject(WhatsAppService);
+  private readonly reportModal = inject(ContentReportModalService);
 
   readonly product = input.required<ProductCardModel>();
   readonly showPrice = input(true);
@@ -28,9 +30,11 @@ export class ProductCardComponent {
   readonly showCreated = input(false);
   readonly showStoreDetails = input(true);
   readonly actionLabel = input('View Details');
+  readonly canEdit = input(false);
 
   readonly selected = output<ProductCardModel>();
   readonly businessSelected = output<string>();
+  readonly editRequested = output<ProductCardModel>();
 
   protected readonly imageError = signal(false);
   protected readonly businessLogoError = signal(false);
@@ -122,6 +126,7 @@ export class ProductCardComponent {
       biz.whatsapp_number,
       biz.whatsapp_enabled ?? true,
       biz.country_code,
+      biz.whatsapp_available,
     );
   });
 
@@ -142,6 +147,25 @@ export class ProductCardComponent {
     this.selected.emit(this.product());
   }
 
+  protected onEditClick(event: Event): void {
+    event.stopPropagation();
+    event.preventDefault();
+    this.editRequested.emit(this.product());
+  }
+
+  protected onReportClick(event: Event): void {
+    event.stopPropagation();
+    event.preventDefault();
+    const prod = this.product();
+    this.reportModal.open({
+      contentType: 'PRODUCT',
+      contentId: prod.id,
+      contentTitle: prod.product_name,
+      businessName: prod.business?.business_name ?? null,
+      preview: prod.description ?? null,
+    });
+  }
+
   protected onBusinessClick(event: Event): void {
     event.stopPropagation();
     const slug = (this.product().business?.business_slug || '').trim();
@@ -154,19 +178,12 @@ export class ProductCardComponent {
     event.stopPropagation();
     const biz = this.product().business;
     if (!biz) return;
-    if (this.hasValidPrice()) {
-      this.whatsApp.openProductEnquiry(
-        this.product().product_name,
-        biz.whatsapp_number,
-        biz.country_code,
-      );
-    } else {
-      this.whatsApp.openProductPriceEnquiry(
-        this.product().product_name,
-        biz.whatsapp_number,
-        biz.country_code,
-      );
-    }
+    this.whatsApp.initiateProductWhatsApp(
+      biz.business_slug,
+      this.product().id,
+      this.hasValidPrice() ? 'product' : 'product_price',
+      'marketplace_product_card',
+    );
   }
 
   private primaryImage(): string | null {

@@ -417,3 +417,25 @@
     transform: none;
   }
 }
+
+.btn-action-report-subtle {
+  flex: 0 0 auto;
+  min-width: 34px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--bbg-border-subtle, rgba(15, 23, 42, 0.14));
+  background: transparent;
+  color: var(--bbg-text-secondary, #64748b);
+  cursor: pointer;
+  font-size: 0.9rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  &:hover {
+    color: #dc2626;
+    border-color: rgba(220, 38, 38, 0.35);
+    background: rgba(220, 38, 38, 0.06);
+  }
+}

@@ -509,7 +509,8 @@ final readonly class BusinessDao
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
         return $this->one($db, "SELECT ss.id, ss.tenant_id, ss.storefront_title, ss.storefront_description,
             ss.theme_code, ss.show_prices, ss.accept_online_orders, ss.whatsapp_enabled,
-            ss.storefront_status, bp.whatsapp_number, bp.publication_status, bp.approval_status
+            ss.storefront_status, bp.whatsapp_number, bp.publication_status, bp.approval_status,
+            bp.logo_path, bp.cover_image_path
             FROM STOREFRONT_SETTINGS ss
             INNER JOIN BUSINESS_PROFILES bp ON bp.tenant_id = ss.tenant_id AND bp.status = 'A'
             WHERE ss.tenant_id = :tenant_id AND ss.status = 'A' LIMIT 1",
@@ -552,6 +553,42 @@ final readonly class BusinessDao
             $resArr['data'] = ['tenant_id' => $tenantId];
         } catch (Throwable $exception) {
             return $this->error('updateStorefrontSettings', $exception);
+        }
+        return $resArr;
+    }
+
+    public function updateBusinessMediaPaths(
+        ConnectionInterface $db,
+        int $tenantId,
+        int $userId,
+        bool $updateLogo,
+        ?string $logoPath,
+        bool $updateCover,
+        ?string $coverImagePath,
+    ): array {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $fields = [];
+        $params = [':user_id' => $userId, ':tenant_id' => $tenantId];
+        if ($updateLogo) {
+            $fields[] = 'logo_path = :logo_path';
+            $params[':logo_path'] = ($logoPath !== null && $logoPath !== '') ? $logoPath : null;
+        }
+        if ($updateCover) {
+            $fields[] = 'cover_image_path = :cover_image_path';
+            $params[':cover_image_path'] = ($coverImagePath !== null && $coverImagePath !== '') ? $coverImagePath : null;
+        }
+        if ($fields === []) {
+            $resArr['status'] = 'SUCCESS';
+            return $resArr;
+        }
+        try {
+            $sql = 'UPDATE BUSINESS_PROFILES SET ' . implode(', ', $fields)
+                . ", updated_by = :user_id, updated_on = CURRENT_TIMESTAMP WHERE tenant_id = :tenant_id AND status = 'A'";
+            $db->createCommand($sql, $params)->execute();
+            $resArr['status'] = 'SUCCESS';
+            $resArr['data'] = ['tenant_id' => $tenantId];
+        } catch (Throwable $exception) {
+            return $this->error('updateBusinessMediaPaths', $exception);
         }
         return $resArr;
     }

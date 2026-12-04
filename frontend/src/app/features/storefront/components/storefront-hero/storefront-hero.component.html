@@ -1,0 +1,86 @@
+<section
+  class="sf-hero"
+  [class.sf-hero--compact]="compact()"
+  aria-labelledby="sf-hero-title"
+>
+  @if (activeCoverUrl(); as cover) {
+    <img
+      class="sf-hero__cover"
+      [src]="cover"
+      [alt]="coverAlt()"
+      (error)="markBroken(cover)"
+    />
+    <div class="sf-hero__shade" aria-hidden="true"></div>
+  }
+
+  @if (canEdit()) {
+    <button
+      type="button"
+      class="sf-hero__edit-btn"
+      (click)="editRequested.emit()"
+      aria-label="Edit storefront"
+      title="Edit storefront"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M12 20h9" />
+        <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+      </svg>
+      <span>Edit storefront</span>
+    </button>
+  }
+
+  <div class="sf-hero__inner">
+    @if (breadcrumbs().length) {
+      <nav class="sf-hero__breadcrumbs" aria-label="Breadcrumb">
+        @for (crumb of breadcrumbs(); track crumb.label; let last = $last) {
+          @if (crumb.commands && !last) {
+            <a [routerLink]="crumb.commands">{{ crumb.label }}</a>
+          } @else {
+            <span>{{ crumb.label }}</span>
+          }
+          @if (!last) {
+            <span class="sf-hero__crumb-sep" aria-hidden="true">/</span>
+          }
+        }
+      </nav>
+    }
+
+    @if (eyebrow() || categoryLabel()) {
+      <p class="sf-hero__eyebrow">
+        @if (eyebrow()) {
+          <span>{{ eyebrow() }}</span>
+        }
+        @if (eyebrow() && categoryLabel()) {
+          <i aria-hidden="true"></i>
+        }
+        @if (categoryLabel()) {
+          <span>{{ categoryLabel() }}</span>
+        }
+      </p>
+    }
+
+    <div class="sf-hero__identity">
+      <ng-content select="[heroIdentity]" />
+    </div>
+
+    <h1 id="sf-hero-title" class="sf-hero__title">
+      {{ title() }}@if (accentSuffix()) {<span>{{ accentSuffix() }}</span>}
+    </h1>
+
+    @if (description()) {
+      <p class="sf-hero__description">{{ description() }}</p>
+    }
+
+    <div class="sf-hero__actions">
+      <ng-content select="[heroActions]" />
+    </div>
+  </div>
+</section>

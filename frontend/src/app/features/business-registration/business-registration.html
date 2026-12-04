@@ -174,11 +174,13 @@
                 <span class="field-label">
                   Business name <span class="required-marker">*</span>
                 </span>
-                <input
-                  formControlName="business_name"
-                  maxlength="180"
+                <app-blacklist-highlight-field
+                  [value]="form.controls.business_name.value"
+                  [matches]="blacklist.matchesFor('business_name')"
+                  [maxlength]="180"
                   placeholder="Your registered business name"
-                  (input)="updateSlug()"
+                  ariaLabel="Business name"
+                  (valueChange)="form.controls.business_name.setValue($event); updateSlug(); onBlacklistInput()"
                 />
                 <span class="field-hint"
                   >Use the official name customers know your business by.</span
@@ -247,12 +249,16 @@
 
               <label class="field full">
                 <span class="field-label">Business description</span>
-                <textarea
-                  formControlName="business_description"
-                  rows="4"
-                  maxlength="5000"
+                <app-blacklist-highlight-field
+                  [multiline]="true"
+                  [rows]="4"
+                  [maxlength]="5000"
+                  [value]="form.controls.business_description.value"
+                  [matches]="blacklist.matchesFor('business_description')"
                   placeholder="Describe your products, services, specialization and what makes your business unique."
-                ></textarea>
+                  ariaLabel="Business description"
+                  (valueChange)="form.controls.business_description.setValue($event); onBlacklistInput()"
+                />
               </label>
 
               <label class="field full">
@@ -444,6 +450,8 @@
               </div>
             </div>
 
+            <app-blacklist-summary [items]="blacklist.detectedItems()" />
+
             <!-- Action Buttons -->
             <div class="action-buttons-group">
               @if (isRejectedApplication()) {
@@ -451,16 +459,16 @@
                   class="btn-primary"
                   type="button"
                   (click)="resubmitApplication()"
-                  [disabled]="busy()"
+                  [disabled]="busy() || blacklist.hasErrors()"
                 >
                   <span>{{ busy() ? 'Submitting…' : 'Correct & Resubmit Application' }}</span>
                   <span aria-hidden="true">→</span>
                 </button>
               } @else {
-                <button class="btn-secondary" type="button" (click)="saveDraft()" [disabled]="busy()">
+                <button class="btn-secondary" type="button" (click)="saveDraft()" [disabled]="busy() || blacklist.hasErrors()">
                   {{ busy() ? 'Saving…' : 'Save draft' }}
                 </button>
-                <button class="btn-primary" type="submit" [disabled]="busy()">
+                <button class="btn-primary" type="submit" [disabled]="busy() || blacklist.hasErrors()">
                   <span>{{ busy() ? 'Saving…' : 'Save and choose a plan' }}</span>
                   <span aria-hidden="true">→</span>
                 </button>

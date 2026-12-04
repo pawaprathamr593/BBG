@@ -1,0 +1,121 @@
+<section class="sf-reviews-section" aria-labelledby="sf-reviews-heading">
+  <div class="sf-reviews-header">
+    <div>
+      <p class="sf-reviews-eyebrow">VERIFIED CUSTOMER FEEDBACK</p>
+      <h2 id="sf-reviews-heading">Customer Reviews &amp; Ratings</h2>
+      <p class="sf-reviews-sub">
+        Feedback across all published products from {{ businessName() }}.
+      </p>
+    </div>
+  </div>
+
+  @if (loading()) {
+    <div class="sf-reviews-loading" role="status">Loading customer reviews…</div>
+  } @else if (error()) {
+    <div class="sf-reviews-empty" role="alert">
+      <p>{{ error() }}</p>
+      <button type="button" class="sf-reviews-btn" (click)="retry()">Try again</button>
+    </div>
+  } @else if (summary(); as sum) {
+    @if (sum.total_reviews === 0) {
+      <div class="sf-reviews-empty">
+        <div class="sf-reviews-empty-stars" aria-hidden="true">☆☆☆☆☆</div>
+        <h3>No reviews yet.</h3>
+        <p>Be the first to share your experience with {{ businessName() }}'s products.</p>
+      </div>
+    } @else {
+      <div class="sf-reviews-overview">
+        <div class="sf-reviews-score-card">
+          <strong class="sf-score-value">
+            {{ sum.average_rating | number: '1.1-1' }}
+            <span>/ 5</span>
+          </strong>
+          <div class="sf-stars-row" [attr.aria-label]="(sum.average_rating ?? 0) + ' out of 5 stars'">
+            @for (n of [1, 2, 3, 4, 5]; track n) {
+              <span [class.filled]="(sum.average_rating ?? 0) >= n - 0.25" aria-hidden="true">★</span>
+            }
+          </div>
+          <p class="sf-review-count">
+            Based on {{ sum.total_reviews }} {{ sum.total_reviews === 1 ? 'review' : 'reviews' }}
+          </p>
+        </div>
+
+        <div class="sf-reviews-breakdown" aria-label="Rating distribution">
+          @for (star of starKeys; track star) {
+            <div class="sf-breakdown-row">
+              <span class="sf-star-label">{{ star }} ★</span>
+              <div class="sf-bar-track" aria-hidden="true">
+                <div class="sf-bar-fill" [style.width.%]="starFillPercent(star)"></div>
+              </div>
+              <span class="sf-bar-count">{{ starCount(star) }}</span>
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="sf-reviews-grid">
+        @for (review of items(); track review.id) {
+          <article class="sf-review-card">
+            <header class="sf-review-card-head">
+              <div>
+                <strong class="sf-reviewer-name">{{ review.author_name }}</strong>
+                <div class="sf-review-meta">
+                  <span class="sf-card-stars" [attr.aria-label]="review.rating + ' out of 5 stars'">
+                    @for (n of [1, 2, 3, 4, 5]; track n) {
+                      <span [class.filled]="review.rating >= n" aria-hidden="true">★</span>
+                    }
+                  </span>
+                  <time [attr.datetime]="review.reviewed_on">
+                    {{ review.reviewed_on | date: 'MMM d, y' }}
+                  </time>
+                </div>
+              </div>
+              @if (review.is_verified_purchase) {
+                <span class="sf-verified-pill">✓ Verified purchase</span>
+              }
+            </header>
+
+            @if (review.review_title) {
+              <h3 class="sf-review-title">{{ review.review_title }}</h3>
+            }
+            <p class="sf-review-body">{{ review.review_text }}</p>
+
+            <a
+              class="sf-review-product-link"
+              [routerLink]="['/store', businessSlug(), 'products', productSlug(review)]"
+            >
+              @if (review.product_image_url && !brokenImages()[review.id]) {
+                <img
+                  [src]="review.product_image_url"
+                  [alt]="review.product_name"
+                  loading="lazy"
+                  (error)="markImageBroken(review.id)"
+                />
+              } @else {
+                <span class="sf-product-thumb-fallback" aria-hidden="true">◇</span>
+              }
+              <span class="sf-review-product-meta">
+                <small>Reviewed product</small>
+                <strong>{{ review.product_name }}</strong>
+              </span>
+              <span class="sf-review-arrow" aria-hidden="true">↗</span>
+            </a>
+          </article>
+        }
+      </div>
+
+      @if (hasMore()) {
+        <div class="sf-reviews-load-more">
+          <button
+            type="button"
+            class="sf-reviews-btn"
+            [disabled]="loadingMore()"
+            (click)="loadMore()"
+          >
+            {{ loadingMore() ? 'Loading more reviews…' : 'Load more reviews' }}
+          </button>
+        </div>
+      }
+    }
+  }
+</section>

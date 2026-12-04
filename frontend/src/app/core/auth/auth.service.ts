@@ -1,7 +1,8 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, Injector, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { API_BASE_URL } from '../config/api-base-url';
+import { WebPushService } from '../notifications/web-push.service';
 import {
   ActiveSessionsResponse,
   ApiResponse,
@@ -73,6 +74,7 @@ declare global {
 export class AuthService {
   private readonly http = inject(HttpClient);
   private readonly apiBaseUrl = inject(API_BASE_URL);
+  private readonly injector = inject(Injector);
   private readonly accessTokenState = signal<string | null>(null);
   private readonly socialConfigState = signal<SocialAuthConfig | null>(null);
   readonly accessToken = this.accessTokenState.asReadonly();
@@ -267,6 +269,7 @@ export class AuthService {
 
   async logout(): Promise<void> {
     try {
+      await this.injector.get(WebPushService).revokeOnLogout();
       await firstValueFrom(
         this.http.post<ApiResponse<unknown>>(
           `${this.apiBaseUrl}/api/v1/auth/logout`,
@@ -538,6 +541,7 @@ export class AuthService {
     this.accessTokenState.set(data.access_token);
     this.user.set(data.user);
     this.isAuthenticated.set(true);
+    void this.injector.get(WebPushService).promptAfterLoginIfNeeded();
     return data.user;
   }
 

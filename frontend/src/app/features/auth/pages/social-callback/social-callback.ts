@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../../core/auth/auth.service';
+import { NotificationService } from '../../../../core/notifications/notification.service';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -11,6 +12,7 @@ import { AuthService } from '../../../../core/auth/auth.service';
 })
 export class SocialAuthCallback {
   private readonly auth = inject(AuthService);
+  private readonly notifications = inject(NotificationService);
   private readonly router = inject(Router);
 
   readonly busy = signal(true);
@@ -39,9 +41,12 @@ export class SocialAuthCallback {
 
     try {
       await this.auth.completeInstagramLogin(code, state);
+      this.notifications.success('Signed in with Instagram.');
       await this.router.navigateByUrl('/');
     } catch (error) {
-      this.error.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.error.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.busy.set(false);
     }

@@ -1033,6 +1033,19 @@ final readonly class MarketplaceDao
         return $resArr;
     }
 
+    public function listPublishedPlatformContent(ConnectionInterface $db): array
+    {
+        return $this->many(
+            $db,
+            "SELECT content_key, title, published_body, published_on
+             FROM PLATFORM_CONTENT
+             WHERE content_status = 'PUBLISHED' AND published_body IS NOT NULL AND status = 'A'
+             ORDER BY content_key ASC",
+            [],
+            'listPublishedPlatformContent',
+        );
+    }
+
     private function many(ConnectionInterface $db, string $sql, array $params, string $operation): array
     {
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];

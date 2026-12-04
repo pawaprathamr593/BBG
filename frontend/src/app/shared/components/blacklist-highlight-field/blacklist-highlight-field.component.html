@@ -1,0 +1,39 @@
+<div class="bw-field-wrap" [class.has-restricted]="hasMatches()">
+  <div #backdrop class="bw-highlight-backdrop" [class.is-single]="!multiline()" aria-hidden="true">
+    @for (seg of segments(); track $index) {
+      @if (seg.highlighted) {
+        <mark class="bw-inline-mark">{{ seg.text }}</mark>
+      } @else {
+        <span>{{ seg.text }}</span>
+      }
+    }
+  </div>
+
+  @if (multiline()) {
+    <textarea
+      class="bw-control"
+      [rows]="rows()"
+      [attr.maxlength]="maxlength()"
+      [placeholder]="placeholder()"
+      [attr.aria-label]="ariaLabel()"
+      [attr.aria-invalid]="hasMatches()"
+      [disabled]="disabled()"
+      [value]="value()"
+      (input)="onInput($event)"
+      (scroll)="onScroll($event)"
+    ></textarea>
+  } @else {
+    <input
+      type="text"
+      class="bw-control"
+      [attr.maxlength]="maxlength()"
+      [placeholder]="placeholder()"
+      [attr.aria-label]="ariaLabel()"
+      [attr.aria-invalid]="hasMatches()"
+      [disabled]="disabled()"
+      [value]="value()"
+      (input)="onInput($event)"
+      (scroll)="onScroll($event)"
+    />
+  }
+</div>

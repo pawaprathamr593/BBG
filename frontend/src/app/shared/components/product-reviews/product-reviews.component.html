@@ -89,29 +89,29 @@
         <!-- Review Title Input -->
         <div class="form-group">
           <label for="review-title-input" class="form-label">Review Headline (Optional)</label>
-          <input
-            id="review-title-input"
-            type="text"
-            class="form-input"
-            maxlength="180"
+          <app-blacklist-highlight-field
+            [value]="formTitle()"
+            [matches]="reviewBlacklist.matchesFor('review_title')"
+            [maxlength]="180"
             placeholder="e.g. Robust build quality, exceeded expectations"
-            [ngModel]="formTitle()"
-            (ngModelChange)="formTitle.set($event)"
+            ariaLabel="Review Headline"
+            (valueChange)="formTitle.set($event); onReviewBlacklistInput()"
           />
         </div>
 
         <!-- Review Text Input -->
         <div class="form-group">
           <label for="review-text-input" class="form-label">Written Feedback *</label>
-          <textarea
-            id="review-text-input"
-            class="form-textarea"
-            rows="4"
-            maxlength="3000"
+          <app-blacklist-highlight-field
+            [multiline]="true"
+            [rows]="4"
+            [maxlength]="3000"
+            [value]="formText()"
+            [matches]="reviewBlacklist.matchesFor('review_text')"
             placeholder="Share details about durability, performance, packaging, or seller communication..."
-            [ngModel]="formText()"
-            (ngModelChange)="formText.set($event)"
-          ></textarea>
+            ariaLabel="Written Feedback"
+            (valueChange)="formText.set($event); onReviewBlacklistInput()"
+          />
           <div class="char-counter">{{ formText().length }}/3000 characters</div>
         </div>
 
@@ -174,6 +174,8 @@
           }
         </div>
 
+        <app-blacklist-summary [items]="reviewBlacklist.detectedItems()" />
+
         @if (submitError()) {
           <div class="alert-error" role="alert">
             <span class="alert-icon" aria-hidden="true">⚠️</span>
@@ -193,7 +195,7 @@
           <button
             type="button"
             class="btn-submit"
-            [disabled]="submitting() || formText().trim().length < 5"
+            [disabled]="submitting() || reviewBlacklist.hasErrors() || formText().trim().length < 5"
             (click)="submitReview()"
           >
             @if (submitting()) {

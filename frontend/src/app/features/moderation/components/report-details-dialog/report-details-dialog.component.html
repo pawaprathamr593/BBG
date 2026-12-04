@@ -1,0 +1,196 @@
+<app-workspace-drawer
+  [open]="!!reportId()"
+  [title]="detail()?.report?.report_title || 'Report Details'"
+  [description]="detail() ? reasonLabel(detail()!.report.report_reason) : ''"
+  [eyebrow]="scope() === 'ADMIN' ? 'PLATFORM MODERATION' : 'BUSINESS MODERATION'"
+  [status]="detail()?.report?.report_status || ''"
+  width="wide"
+  (closed)="close()"
+>
+  <div class="details-body">
+    @if (loading()) {
+      <div class="details-state">Loading report details…</div>
+    } @else if (error()) {
+      <div class="details-state error" role="alert">
+        <p>{{ error() }}</p>
+        <button type="button" class="bbg-btn-secondary" (click)="reload()">Retry</button>
+      </div>
+    } @else if (detail(); as data) {
+      <!-- A. Report Information -->
+      <section class="details-card" aria-label="Report information">
+        <div class="card-head">
+          <h3>Report Information</h3>
+          <span class="status-pill" [attr.data-status]="data.report.report_status">
+            {{ data.report.report_status }}
+          </span>
+        </div>
+        <div class="meta-grid">
+          <div><small>Content Type</small><strong>{{ data.report.content_type }}</strong></div>
+          <div><small>Reason</small><strong>{{ reasonLabel(data.report.report_reason) }}</strong></div>
+          <div><small>Submitted On</small><strong>{{ data.report.created_on }}</strong></div>
+        </div>
+      </section>
+
+      <!-- B. Reported Content -->
+      <section class="details-card" aria-label="Reported content">
+        <div class="card-head">
+          <h3>Reported Content</h3>
+          <span class="content-status-pill">
+            {{ data.content.available ? (data.content.content_status || 'ACTIVE') : 'UNAVAILABLE / DELETED' }}
+          </span>
+        </div>
+        @if (!data.content.available) {
+          <p class="unavailable-banner" role="status">
+            The underlying content has been deleted or is no longer active. Original report details remain preserved below.
+          </p>
+        }
+        <div class="meta-grid">
+          <div><small>Content Title</small><strong>{{ data.content.content_title }}</strong></div>
+          <div><small>Business</small><strong>{{ data.content.business_name || data.report.business_name || '—' }}</strong></div>
+        </div>
+        @if (data.content.content_preview) {
+          <p class="content-preview">{{ data.content.content_preview }}</p>
+        }
+      </section>
+
+      <!-- C. Reporter Information -->
+      <section class="details-card" aria-label="Reporter information">
+        <h3>Reporter Information</h3>
+        <div class="meta-grid">
+          <div><small>Reporter</small><strong>{{ data.report.reporter_name }}</strong></div>
+          <div><small>Submitted</small><strong>{{ data.report.created_on }}</strong></div>
+        </div>
+      </section>
+
+      <!-- D. User-Submitted Report Details -->
+      <section class="details-card reporter-submitted-card" aria-label="User-submitted report details">
+        <h3>User-Submitted Report Details</h3>
+        <div class="submitted-block">
+          <small>Original Report Title</small>
+          <strong class="submitted-title">
+            {{ data.report.report_title || 'No title provided (legacy report)' }}
+          </strong>
+        </div>
+        <div class="submitted-block">
+          <small>Original Report Description</small>
+          <p class="submitted-description">
+            {{ data.report.report_details || 'No description provided.' }}
+          </p>
+        </div>
+      </section>
+
+      <!-- E. Moderation Decision & History -->
+      <section class="details-card" aria-label="Moderation decision and history">
+        <h3>Moderation Decision & History</h3>
+        <div class="meta-grid">
+          <div><small>Current Status</small><strong>{{ data.report.report_status }}</strong></div>
+          <div><small>Moderator</small><strong>{{ data.report.reviewer_name || 'Unassigned' }}</strong></div>
+          <div><small>Decision Date</small><strong>{{ data.report.reviewed_on || 'Pending' }}</strong></div>
+          <div><small>Moderation Reason</small><strong>{{ data.report.resolution_reason || '—' }}</strong></div>
+        </div>
+        @if (data.report.internal_note) {
+          <div class="internal-note-box">
+            <small>Internal Moderator Note</small>
+            <p>{{ data.report.internal_note }}</p>
+          </div>
+        }
+
+        @if (data.history.length > 0) {
+          <ol class="history-timeline">
+            @for (entry of data.history; track entry.id) {
+              <li>
+                <div class="history-top">
+                  <strong>{{ entry.action_type }}</strong>
+                  <span>{{ entry.action_on }}</span>
+                </div>
+                <p class="history-meta">
+                  By {{ entry.moderator_name }}
+                  @if (entry.moderator_scope) {
+                    ({{ entry.moderator_scope }})
+                  }
+                  @if (entry.previous_status && entry.new_status) {
+                    · {{ entry.previous_status }} → {{ entry.new_status }}
+                  }
+                </p>
+                @if (entry.action_reason) {
+                  <p class="history-reason">{{ entry.action_reason }}</p>
+                }
+                @if (entry.internal_note) {
+                  <p class="history-note">Note: {{ entry.internal_note }}</p>
+                }
+              </li>
+            }
+          </ol>
+        } @else {
+          <p class="history-empty">No moderation actions recorded yet.</p>
+        }
+      </section>
+
+      <!-- F. Actions -->
+      @if (data.permitted_actions.length > 0) {
+        <section class="details-card" aria-label="Moderation actions">
+          <h3>Take Moderation Action</h3>
+          <form class="action-form" (ngSubmit)="submitAction()">
+            <label class="action-field">
+              <span>Action</span>
+              <select
+                name="action_type"
+                [ngModel]="selectedAction()"
+                (ngModelChange)="selectedAction.set($event)"
+                [disabled]="submitting()"
+              >
+                @for (act of data.permitted_actions; track act) {
+                  <option [value]="act">{{ actionLabel(act) }}</option>
+                }
+              </select>
+            </label>
+
+            <label class="action-field">
+              <span>Reason / Audit Explanation *</span>
+              <textarea
+                name="action_reason"
+                rows="2"
+                maxlength="500"
+                placeholder="Provide the reason for this moderation decision..."
+                [ngModel]="actionReason()"
+                (ngModelChange)="actionReason.set($event)"
+                [disabled]="submitting()"
+                required
+              ></textarea>
+            </label>
+
+            <label class="action-field">
+              <span>Internal Moderator Note (Optional)</span>
+              <textarea
+                name="internal_note"
+                rows="2"
+                maxlength="1000"
+                placeholder="Visible only to authorized moderators..."
+                [ngModel]="internalNote()"
+                (ngModelChange)="internalNote.set($event)"
+                [disabled]="submitting()"
+              ></textarea>
+            </label>
+
+            @if (actionError()) {
+              <p class="action-error" role="alert">{{ actionError() }}</p>
+            }
+
+            <div class="action-buttons">
+              <button type="button" class="bbg-btn-secondary" (click)="close()" [disabled]="submitting()">
+                Close
+              </button>
+              <button type="submit" class="bbg-btn-primary" [disabled]="submitting()">
+                {{ submitting() ? 'Applying…' : 'Apply Action' }}
+              </button>
+            </div>
+          </form>
+        </section>
+      } @else {
+        <div class="details-footer-only">
+          <button type="button" class="bbg-btn-secondary" (click)="close()">Close</button>
+        </div>
+      }
+    }
+  </div>
+</app-workspace-drawer>

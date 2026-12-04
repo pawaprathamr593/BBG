@@ -99,6 +99,254 @@ final readonly class CustomerDao
         return $resArr;
     }
 
+    /**
+     * Resolve or create CUSTOMER_IDENTITIES + TENANT_CUSTOMERS for a storefront lead/enquiry
+     * without duplicating customers within the tenant or merging solely by name.
+     */
+    public function resolveOrCreateTenantCustomerForLead(
+        ConnectionInterface $db,
+        int $tenantId,
+        ?int $userId,
+        string $fullName,
+        ?string $email,
+        ?string $mobile,
+    ): array {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $normMobile = $this->normalizeDigits($mobile);
+        $normEmail = $this->normalizeEmail($email);
+        $cleanName = trim($fullName) !== '' ? mb_substr(trim($fullName), 0, 150) : 'Customer';
+
+        try {
+            $identityId = null;
+
+            if ($userId !== null && $userId > 0) {
+                $existingIdentity = $this->getCustomerIdentity($db, $userId);
+                if ($existingIdentity['status'] !== 'SUCCESS') {
+                    return $existingIdentity;
+                }
+                if ($existingIdentity['data'] !== []) {
+                    $identityId = (int) $existingIdentity['data']['id'];
+                } else {
+                    $createdIdentity = $this->insertCustomerIdentity(
+                        $db,
+                        $userId,
+                        $cleanName,
+                        $normEmail,
+                        $mobile !== null && trim($mobile) !== '' ? mb_substr(trim($mobile), 0, 25) : null,
+                    );
+                    if ($createdIdentity['status'] !== 'SUCCESS') {
+                        return $createdIdentity;
+                    }
+                    $identityId = (int) $createdIdentity['data']['id'];
+                }
+
+                $byIdentity = $this->getTenantCustomer($db, $tenantId, $identityId);
+                if ($byIdentity['status'] !== 'SUCCESS') {
+                    return $byIdentity;
+                }
+                if ($byIdentity['data'] !== []) {
+                    return [
+                        'status' => 'SUCCESS',
+                        'msgArr' => [],
+                        'data' => [
+                            'customer_identity_id' => $identityId,
+                            'tenant_customer_id' => (int) $byIdentity['data']['id'],
+                            'created' => false,
+                        ],
+                    ];
+                }
+            }
+
+            // Match existing tenant customer within this tenant by normalized mobile or email (never by name).
+            $matchedCustomer = $this->findTenantCustomerByContact($db, $tenantId, $normMobile, $normEmail);
+            if ($matchedCustomer['status'] !== 'SUCCESS') {
+                return $matchedCustomer;
+            }
+            if ($matchedCustomer['data'] !== []) {
+                $matchedId = (int) $matchedCustomer['data']['id'];
+                $matchedIdentityId = isset($matchedCustomer['data']['customer_identity_id'])
+                    ? (int) $matchedCustomer['data']['customer_identity_id']
+                    : null;
+
+                if ($identityId !== null && $matchedIdentityId === null) {
+                    $db->createCommand(
+                        "UPDATE TENANT_CUSTOMERS
+                         SET customer_identity_id = :identity_id, updated_by = :updated_by, updated_on = CURRENT_TIMESTAMP
+                         WHERE id = :id AND tenant_id = :tenant_id AND customer_identity_id IS NULL AND status = 'A'",
+                        [':identity_id' => $identityId, ':updated_by' => $userId, ':id' => $matchedId, ':tenant_id' => $tenantId],
+                    )->execute();
+                    $matchedIdentityId = $identityId;
+                }
+
+                return [
+                    'status' => 'SUCCESS',
+                    'msgArr' => [],
+                    'data' => [
+                        'customer_identity_id' => $matchedIdentityId ?? $identityId,
+                        'tenant_customer_id' => $matchedId,
+                        'created' => false,
+                    ],
+                ];
+            }
+
+            // Anonymous visitor with no matching TENANT_CUSTOMERS: reuse or create anonymous CUSTOMER_IDENTITIES.
+            if ($identityId === null) {
+                $anonIdentity = $this->findAnonymousIdentityByContact($db, $normMobile, $normEmail);
+                if ($anonIdentity['status'] !== 'SUCCESS') {
+                    return $anonIdentity;
+                }
+                if ($anonIdentity['data'] !== []) {
+                    $identityId = (int) $anonIdentity['data']['id'];
+                } else {
+                    $storedMobile = $mobile !== null && trim($mobile) !== '' ? mb_substr(trim($mobile), 0, 25) : null;
+                    $db->createCommand(
+                        "INSERT INTO CUSTOMER_IDENTITIES
+                         (user_id, full_name, email, mobile, identity_status, status, created_by, updated_by)
+                         VALUES (NULL, :full_name, :email, :mobile, 'ACTIVE', 'A', NULL, NULL)",
+                        [':full_name' => $cleanName, ':email' => $normEmail, ':mobile' => $storedMobile],
+                    )->execute();
+                    $identityId = (int) $db->getLastInsertId();
+                }
+            }
+
+            $customerCode = $userId !== null && $userId > 0
+                ? $this->nextWebCustomerCode($db, $tenantId, $userId)
+                : 'LEAD-' . strtoupper(bin2hex(random_bytes(4)));
+
+            $storedMobile = $mobile !== null && trim($mobile) !== '' ? mb_substr(trim($mobile), 0, 25) : null;
+            $db->createCommand(
+                "INSERT INTO TENANT_CUSTOMERS
+                 (tenant_id, customer_identity_id, customer_code, display_name, mobile, email,
+                  customer_type, credit_limit, opening_balance, customer_status, status, created_by, updated_by)
+                 VALUES (:tenant_id, :identity_id, :customer_code, :display_name, :mobile, :email,
+                  'INDIVIDUAL', 0, 0, 'ACTIVE', 'A', :created_by, :updated_by)",
+                [
+                    ':tenant_id' => $tenantId,
+                    ':identity_id' => $identityId,
+                    ':customer_code' => $customerCode,
+                    ':display_name' => $cleanName,
+                    ':mobile' => $storedMobile,
+                    ':email' => $normEmail,
+                    ':created_by' => $userId,
+                    ':updated_by' => $userId,
+                ],
+            )->execute();
+
+            $resArr['status'] = 'SUCCESS';
+            $resArr['data'] = [
+                'customer_identity_id' => $identityId,
+                'tenant_customer_id' => (int) $db->getLastInsertId(),
+                'created' => true,
+            ];
+        } catch (Throwable $exception) {
+            return $this->error('resolveOrCreateTenantCustomerForLead', $exception);
+        }
+        return $resArr;
+    }
+
+    private function findTenantCustomerByContact(
+        ConnectionInterface $db,
+        int $tenantId,
+        ?string $normMobile,
+        ?string $normEmail,
+    ): array {
+        if ($normMobile !== null) {
+            $row = $this->one(
+                $db,
+                "SELECT id, customer_identity_id
+                 FROM TENANT_CUSTOMERS
+                 WHERE tenant_id = :tenant_id AND customer_status <> 'DELETED' AND status = 'A'
+                   AND mobile IS NOT NULL
+                   AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(TRIM(mobile), ' ', ''), '-', ''), '+', ''), '(', ''), ')', '') = :mobile
+                 ORDER BY id ASC LIMIT 1",
+                [':tenant_id' => $tenantId, ':mobile' => $normMobile],
+                'findTenantCustomerByMobile',
+            );
+            if ($row['status'] !== 'SUCCESS' || $row['data'] !== []) {
+                return $row;
+            }
+        }
+        if ($normEmail !== null) {
+            return $this->one(
+                $db,
+                "SELECT id, customer_identity_id
+                 FROM TENANT_CUSTOMERS
+                 WHERE tenant_id = :tenant_id AND customer_status <> 'DELETED' AND status = 'A'
+                   AND email IS NOT NULL AND LOWER(TRIM(email)) = :email
+                 ORDER BY id ASC LIMIT 1",
+                [':tenant_id' => $tenantId, ':email' => $normEmail],
+                'findTenantCustomerByEmail',
+            );
+        }
+        return ['status' => 'SUCCESS', 'msgArr' => [], 'data' => []];
+    }
+
+    private function findAnonymousIdentityByContact(
+        ConnectionInterface $db,
+        ?string $normMobile,
+        ?string $normEmail,
+    ): array {
+        if ($normMobile !== null) {
+            $row = $this->one(
+                $db,
+                "SELECT id FROM CUSTOMER_IDENTITIES
+                 WHERE user_id IS NULL AND identity_status = 'ACTIVE' AND status = 'A'
+                   AND mobile IS NOT NULL
+                   AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(TRIM(mobile), ' ', ''), '-', ''), '+', ''), '(', ''), ')', '') = :mobile
+                 ORDER BY id DESC LIMIT 1",
+                [':mobile' => $normMobile],
+                'findAnonymousIdentityByMobile',
+            );
+            if ($row['status'] !== 'SUCCESS' || $row['data'] !== []) {
+                return $row;
+            }
+        }
+        if ($normEmail !== null) {
+            return $this->one(
+                $db,
+                "SELECT id FROM CUSTOMER_IDENTITIES
+                 WHERE user_id IS NULL AND identity_status = 'ACTIVE' AND status = 'A'
+                   AND email IS NOT NULL AND LOWER(TRIM(email)) = :email
+                 ORDER BY id DESC LIMIT 1",
+                [':email' => $normEmail],
+                'findAnonymousIdentityByEmail',
+            );
+        }
+        return ['status' => 'SUCCESS', 'msgArr' => [], 'data' => []];
+    }
+
+    private function nextWebCustomerCode(ConnectionInterface $db, int $tenantId, int $userId): string
+    {
+        $base = 'WEB-' . $userId;
+        $existing = $this->one(
+            $db,
+            "SELECT id FROM TENANT_CUSTOMERS WHERE tenant_id = :tenant_id AND customer_code = :code LIMIT 1",
+            [':tenant_id' => $tenantId, ':code' => $base],
+            'checkWebCustomerCode',
+        );
+        if ($existing['status'] === 'SUCCESS' && $existing['data'] === []) {
+            return $base;
+        }
+        return $base . '-' . strtoupper(bin2hex(random_bytes(2)));
+    }
+
+    private function normalizeDigits(?string $raw): ?string
+    {
+        if ($raw === null) return null;
+        $digits = preg_replace('/\D+/', '', $raw) ?? '';
+        return strlen($digits) >= 8 && strlen($digits) <= 15 ? $digits : null;
+    }
+
+    private function normalizeEmail(?string $raw): ?string
+    {
+        if ($raw === null) return null;
+        $trimmed = strtolower(trim($raw));
+        if ($trimmed === '' || filter_var($trimmed, FILTER_VALIDATE_EMAIL) === false) {
+            return null;
+        }
+        return mb_substr($trimmed, 0, 190);
+    }
+
     public function getActiveTenant(ConnectionInterface $db, int $tenantId): array
     {
         return $this->one($db, "SELECT id, tenant_code, tenant_name

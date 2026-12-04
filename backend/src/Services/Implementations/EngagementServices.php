@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Implementations;
 
+use App\Dao\CustomerDao;
 use App\Dao\EngagementDao;
+use App\Dao\EnquiryDao;
 use App\Services\Interfaces\IAuthServices;
+use App\Services\Interfaces\IBlacklistServices;
 use App\Services\Interfaces\IEngagementServices;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -16,8 +19,11 @@ final readonly class EngagementServices implements IEngagementServices
     public function __construct(
         private ConnectionInterface $db,
         private EngagementDao $dao,
+        private CustomerDao $customerDao,
+        private EnquiryDao $enquiryDao,
         private IAuthServices $authServices,
         private LoggerInterface $logger,
+        private IBlacklistServices $blacklistServices,
     ) {}
 
     public function getEngagement(array $engagementParam): array
@@ -82,6 +88,12 @@ final readonly class EngagementServices implements IEngagementServices
                     break;
                 case 'recordContentView':
                     $resArr = $this->manageView($actionData);
+                    break;
+                case 'initiateWhatsApp':
+                    $resArr = $this->manageWhatsAppInitiation($actionData);
+                    break;
+                case 'resolveDirections':
+                    $resArr = $this->manageDirectionsResolve($actionData);
                     break;
                 default:
                     $resArr['msgArr'][] = 'Unsupported engagement management action.';
@@ -248,6 +260,10 @@ final readonly class EngagementServices implements IEngagementServices
             $resArr['msgArr'][] = 'comment_text is required and must not exceed 3000 characters.';
             return $resArr;
         }
+        $blacklist = $this->blacklistServices->validateFields(['comment_text' => $commentText]);
+        if (!$blacklist['valid']) {
+            return $this->blacklistServices->buildFailureResponse($blacklist);
+        }
         return $this->dao->updateComment(
             $this->db, (int) $content['data']['tenant_id'], $commentId,
             (int) $principal['data']['user_id'], $commentText
@@ -292,6 +308,10 @@ final readonly class EngagementServices implements IEngagementServices
         if ($commentText === null) {
             $resArr['msgArr'][] = 'comment_text is required and must not exceed 3000 characters.';
             return $resArr;
+        }
+        $blacklist = $this->blacklistServices->validateFields(['comment_text' => $commentText]);
+        if (!$blacklist['valid']) {
+            return $this->blacklistServices->buildFailureResponse($blacklist);
         }
         $parentId = $this->positiveInt($actionData['parent_comment_id'] ?? null);
         if ($parentId !== null) {
@@ -356,6 +376,285 @@ final readonly class EngagementServices implements IEngagementServices
             $this->db, (int) $content['data']['tenant_id'], $userId, $visitorKey,
             $content['data']['content_type'], (int) $content['data']['content_id'],
         );
+    }
+
+    private function manageWhatsAppInitiation(array $actionData): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $token = trim((string) ($actionData['_accessToken'] ?? ''));
+        $userId = null;
+        $fullName = '';
+        $email = null;
+        $mobile = null;
+
+        if ($token !== '') {
+            $principal = $this->principal($actionData);
+            if ($principal['status'] !== 'SUCCESS') {
+                $resArr['msgArr'][] = 'Please sign in or enter your contact details to continue on WhatsApp.';
+                return $resArr;
+            }
+            $userId = (int) $principal['data']['user_id'];
+            $profile = $this->authServices->getAuth([
+                'actionType' => 'getProfile',
+                'actionData' => ['action' => 'getProfile', '_accessToken' => $token],
+            ]);
+            if ($profile['status'] === 'SUCCESS' && is_array($profile['data'])) {
+                $fullName = trim((string) ($profile['data']['full_name'] ?? ''));
+                $email = isset($profile['data']['email']) && trim((string) $profile['data']['email']) !== ''
+                    ? trim((string) $profile['data']['email'])
+                    : null;
+                $mobile = isset($profile['data']['mobile']) && trim((string) $profile['data']['mobile']) !== ''
+                    ? trim((string) $profile['data']['mobile'])
+                    : null;
+            }
+        } else {
+            $fullName = $this->filterText($actionData['full_name'] ?? '', 150);
+            $rawMobile = isset($actionData['mobile']) ? trim((string) $actionData['mobile']) : '';
+            $rawEmail = isset($actionData['email']) ? trim((string) $actionData['email']) : '';
+            $digits = preg_replace('/\D+/', '', $rawMobile) ?? '';
+            if ($fullName === '' || strlen($digits) < 8 || strlen($digits) > 15) {
+                $resArr['msgArr'][] = 'Please provide your name and a valid mobile number (8 to 15 digits) to contact on WhatsApp.';
+                return $resArr;
+            }
+            $mobile = mb_substr($rawMobile, 0, 25);
+            if ($rawEmail !== '') {
+                if (filter_var($rawEmail, FILTER_VALIDATE_EMAIL) === false) {
+                    $resArr['msgArr'][] = 'Enter a valid email address.';
+                    return $resArr;
+                }
+                $email = strtolower(mb_substr($rawEmail, 0, 190));
+            }
+        }
+
+        $businessSlug = $this->requiredText($actionData['business_slug'] ?? '', 180);
+        if ($businessSlug === null) {
+            $resArr['msgArr'][] = 'business_slug is required.';
+            return $resArr;
+        }
+
+        $businessResult = $this->dao->getPublishedBusinessContactForAction($this->db, $businessSlug);
+        if ($businessResult['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($businessResult, 'EngagementServices::manageWhatsAppInitiation');
+        }
+        if ($businessResult['data'] === []) {
+            $resArr['msgArr'][] = 'Published business was not found.';
+            return $resArr;
+        }
+        $biz = $businessResult['data'];
+        if (!(bool) ($biz['whatsapp_enabled'] ?? false) || trim((string) ($biz['whatsapp_number'] ?? '')) === '') {
+            $resArr['msgArr'][] = 'WhatsApp enquiry is not enabled for this business.';
+            return $resArr;
+        }
+
+        $tenantId = (int) $biz['tenant_id'];
+        $businessId = (int) $biz['business_id'];
+        $productId = $this->positiveInt($actionData['product_id'] ?? null);
+        $productName = null;
+        if ($productId !== null) {
+            $prodResult = $this->dao->getPublishedProductForBusiness($this->db, $tenantId, $productId);
+            if ($prodResult['status'] !== 'SUCCESS') {
+                return $this->propagateFailure($prodResult, 'EngagementServices::manageWhatsAppInitiation');
+            }
+            if ($prodResult['data'] === []) {
+                $resArr['msgArr'][] = 'Published product was not found for this business.';
+                return $resArr;
+            }
+            $productName = (string) $prodResult['data']['product_name'];
+        }
+
+        $contextType = strtolower($this->filterText($actionData['context_type'] ?? 'business', 30));
+        if (!in_array($contextType, ['business', 'product', 'product_price'], true)) {
+            $contextType = $productName !== null ? 'product' : 'business';
+        }
+        $sourceSurface = $this->filterText($actionData['source_surface'] ?? 'marketplace', 50);
+        if ($sourceSurface === '') {
+            $sourceSurface = 'marketplace';
+        }
+
+        $sourceLabel = $productId !== null ? 'PRODUCT_WHATSAPP' : 'WHATSAPP';
+        $subjectPrefix = "[{$sourceLabel}]";
+
+        $tenantCustomerId = null;
+        $eventId = null;
+        $transaction = $this->db->beginTransaction();
+        try {
+            $customer = $this->customerDao->resolveOrCreateTenantCustomerForLead(
+                $this->db,
+                $tenantId,
+                $userId,
+                $fullName !== '' ? $fullName : ($userId !== null ? 'Customer ' . $userId : 'WhatsApp Visitor'),
+                $email,
+                $mobile,
+            );
+            if ($customer['status'] !== 'SUCCESS') {
+                $transaction->rollBack();
+                return $this->propagateFailure($customer, 'EngagementServices::manageWhatsAppInitiation');
+            }
+            $identityId = isset($customer['data']['customer_identity_id'])
+                ? (int) $customer['data']['customer_identity_id']
+                : null;
+            $tenantCustomerId = isset($customer['data']['tenant_customer_id'])
+                ? (int) $customer['data']['tenant_customer_id']
+                : null;
+
+            if ($tenantCustomerId !== null) {
+                $recentLead = $this->enquiryDao->findRecentLeadEnquiry(
+                    $this->db,
+                    $tenantId,
+                    $tenantCustomerId,
+                    $productId,
+                    $subjectPrefix,
+                    15,
+                );
+                if ($recentLead['status'] === 'SUCCESS' && $recentLead['data'] === []) {
+                    $leadSubject = $productName !== null
+                        ? mb_substr("{$subjectPrefix} WhatsApp enquiry for {$productName}", 0, 180)
+                        : mb_substr("{$subjectPrefix} WhatsApp contact initiation", 0, 180);
+                    $leadMessage = "Visitor initiated WhatsApp contact via {$sourceSurface}. (Click tracked; actual WhatsApp message delivery is unconfirmed.)";
+                    $leadNumber = 'WA-' . gmdate('YmdHis') . '-' . strtoupper(bin2hex(random_bytes(3)));
+                    $leadCreated = $this->enquiryDao->insertEnquiry(
+                        $this->db,
+                        $tenantId,
+                        $identityId,
+                        $leadNumber,
+                        $leadSubject,
+                        $leadMessage,
+                        $userId,
+                        $productId,
+                        $tenantCustomerId,
+                    );
+                    if ($leadCreated['status'] !== 'SUCCESS') {
+                        $transaction->rollBack();
+                        return $this->propagateFailure($leadCreated, 'EngagementServices::manageWhatsAppInitiation');
+                    }
+                }
+            }
+
+            if ($userId !== null) {
+                $recordResult = $this->dao->insertWhatsAppInitiation(
+                    $this->db,
+                    $tenantId,
+                    $businessId,
+                    $productId,
+                    $userId,
+                    $sourceSurface,
+                );
+                if ($recordResult['status'] !== 'SUCCESS') {
+                    $transaction->rollBack();
+                    return $this->propagateFailure($recordResult, 'EngagementServices::manageWhatsAppInitiation');
+                }
+                $eventId = $recordResult['data']['id'] ?? null;
+            }
+
+            $transaction->commit();
+        } catch (Throwable $exception) {
+            if ($transaction->isActive()) {
+                $transaction->rollBack();
+            }
+            throw $exception;
+        }
+
+        $digits = $this->normalizeWhatsAppDigits((string) $biz['whatsapp_number'], (string) ($biz['country_code'] ?? 'IN'));
+        if ($digits === null) {
+            $resArr['msgArr'][] = 'Business WhatsApp contact is unavailable.';
+            return $resArr;
+        }
+
+        $businessName = (string) ($biz['business_name'] ?? 'Business');
+        $message = match ($contextType) {
+            'product_price' => $productName !== null
+                ? "Hello, I am interested in {$productName} listed on {$businessName}. Could you please share the price and availability?"
+                : "Hello, I would like to enquire about pricing at {$businessName}.",
+            'product' => $productName !== null
+                ? "Hello, I am interested in {$productName}. Could you please share more details and availability?"
+                : "Hello, I would like to connect with {$businessName}.",
+            default => "Hello, I found {$businessName} on BBG Marketplace and would like to enquire.",
+        };
+
+        $resArr['status'] = 'SUCCESS';
+        $resArr['data'] = [
+            'whatsapp_url' => 'https://wa.me/' . $digits . '?text=' . rawurlencode($message),
+            'recorded' => true,
+            'event_id' => $eventId,
+            'tenant_customer_id' => $tenantCustomerId,
+            'source' => $sourceLabel,
+        ];
+        return $resArr;
+    }
+
+    private function manageDirectionsResolve(array $actionData): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $principal = $this->principal($actionData);
+        if ($principal['status'] !== 'SUCCESS') {
+            $resArr['msgArr'][] = 'Please sign in to view directions.';
+            return $resArr;
+        }
+
+        $businessSlug = $this->requiredText($actionData['business_slug'] ?? '', 180);
+        if ($businessSlug === null) {
+            $resArr['msgArr'][] = 'business_slug is required.';
+            return $resArr;
+        }
+
+        $businessResult = $this->dao->getPublishedBusinessContactForAction($this->db, $businessSlug);
+        if ($businessResult['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($businessResult, 'EngagementServices::manageDirectionsResolve');
+        }
+        if ($businessResult['data'] === []) {
+            $resArr['msgArr'][] = 'Published business was not found.';
+            return $resArr;
+        }
+        $biz = $businessResult['data'];
+
+        $query = '';
+        if ($biz['latitude'] !== null && $biz['longitude'] !== null) {
+            $query = $biz['latitude'] . ',' . $biz['longitude'];
+        } else {
+            $parts = array_filter([
+                trim((string) ($biz['business_name'] ?? '')),
+                trim((string) ($biz['address_line_1'] ?? '')),
+                trim((string) ($biz['address_line_2'] ?? '')),
+                trim((string) ($biz['city'] ?? '')),
+                trim((string) ($biz['state'] ?? '')),
+                trim((string) ($biz['postal_code'] ?? '')),
+            ], static fn (string $v): bool => $v !== '');
+            $query = implode(', ', $parts);
+        }
+
+        if ($query === '') {
+            $resArr['msgArr'][] = 'Directions are unavailable for this business.';
+            return $resArr;
+        }
+
+        $resArr['status'] = 'SUCCESS';
+        $resArr['data'] = [
+            'directions_url' => 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode($query),
+        ];
+        return $resArr;
+    }
+
+    private function normalizeWhatsAppDigits(string $rawPhone, string $countryCode): ?string
+    {
+        $trimmed = trim($rawPhone);
+        $digits = preg_replace('/\D+/', '', $trimmed) ?? '';
+        if ($digits === '') {
+            return null;
+        }
+        if (str_starts_with($trimmed, '+')) {
+            return strlen($digits) >= 8 && strlen($digits) <= 15 ? $digits : null;
+        }
+        if (str_starts_with($digits, '00')) {
+            $stripped = substr($digits, 2);
+            return strlen($stripped) >= 8 && strlen($stripped) <= 15 ? $stripped : null;
+        }
+        if (strtoupper($countryCode) === 'IN' && strlen($digits) === 10) {
+            return '91' . $digits;
+        }
+        if (strtoupper($countryCode) === 'IN' && strlen($digits) === 11 && str_starts_with($digits, '0')) {
+            return '91' . substr($digits, 1);
+        }
+        return strlen($digits) >= 8 && strlen($digits) <= 15 ? $digits : null;
     }
 
     private function resolvePublicContent(array $actionData, bool $allowComment = true): array

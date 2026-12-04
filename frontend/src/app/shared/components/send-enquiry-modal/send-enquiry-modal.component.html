@@ -1,0 +1,162 @@
+<div
+  class="enquiry-modal-backdrop"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="send-enquiry-title"
+  (click)="onBackdropClick($event)"
+>
+  <div class="enquiry-modal-card">
+    <header class="enquiry-modal-header">
+      <div>
+        <p class="enquiry-modal-eyebrow">DIRECT ENQUIRY</p>
+        <h2 id="send-enquiry-title">Message {{ businessName() }}</h2>
+      </div>
+      <button
+        type="button"
+        class="enquiry-close-btn"
+        aria-label="Close enquiry dialog"
+        [disabled]="submitting()"
+        (click)="close()"
+      >
+        ✕
+      </button>
+    </header>
+
+    @if (submittedResult(); as result) {
+      <div class="enquiry-success-state" role="status" aria-live="polite">
+        <div class="success-icon" aria-hidden="true">✓</div>
+        <h3>Enquiry Submitted</h3>
+        <p>
+          Your enquiry <strong>{{ result.enquiry_number }}</strong> has been delivered to
+          <strong>{{ businessName() }}</strong
+          >. You can continue the conversation and track replies in My Enquiries.
+        </p>
+        <div class="success-actions">
+          @if (isAuthenticated()) {
+            <button type="button" class="btn-primary" (click)="openEnquiryThread()">
+              Open conversation →
+            </button>
+          }
+          <button type="button" class="btn-secondary" (click)="close()">Done</button>
+        </div>
+      </div>
+    } @else {
+      <div class="enquiry-context-bar">
+        <div class="context-item">
+          <span>Sending to</span>
+          <strong>{{ businessName() }}</strong>
+        </div>
+        @if (productName(); as product) {
+          <div class="context-item">
+            <span>Product</span>
+            <strong>{{ product }}</strong>
+          </div>
+        }
+      </div>
+
+      @if (currentUser(); as user) {
+        <div class="sender-summary" aria-label="Your contact details">
+          <span>From: <strong>{{ user.full_name }}</strong></span>
+        </div>
+      }
+
+      @if (submitError()) {
+        <div class="enquiry-error-banner" role="alert">
+          {{ submitError() }}
+        </div>
+      }
+
+      <form class="enquiry-modal-form" [formGroup]="form" (ngSubmit)="submit()">
+        @if (!isAuthenticated()) {
+          <div class="form-field">
+            <label for="modal-enquiry-name">
+              Your name <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <input
+              id="modal-enquiry-name"
+              type="text"
+              formControlName="full_name"
+              maxlength="150"
+              placeholder="Enter your full name"
+              required
+            />
+          </div>
+          <div class="form-field">
+            <label for="modal-enquiry-mobile">
+              Mobile number <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <input
+              id="modal-enquiry-mobile"
+              type="tel"
+              formControlName="mobile"
+              maxlength="25"
+              placeholder="e.g. +91 98765 43210"
+              required
+            />
+          </div>
+          <div class="form-field">
+            <label for="modal-enquiry-email">Email (optional)</label>
+            <input
+              id="modal-enquiry-email"
+              type="email"
+              formControlName="email"
+              maxlength="190"
+              placeholder="you@example.com"
+            />
+          </div>
+        }
+
+        <div class="form-field">
+          <label for="modal-enquiry-subject">Subject (optional)</label>
+          <input
+            id="modal-enquiry-subject"
+            type="text"
+            formControlName="subject"
+            maxlength="180"
+            [placeholder]="productName() ? 'Enquiry about ' + productName() : 'Product or service enquiry'"
+          />
+        </div>
+
+        <div class="form-field">
+          <label for="modal-enquiry-message">
+            Message <span class="required-mark" aria-hidden="true">*</span>
+          </label>
+          <textarea
+            id="modal-enquiry-message"
+            rows="5"
+            formControlName="message"
+            maxlength="5000"
+            aria-describedby="modal-enquiry-message-hint"
+            placeholder="Share quantity, specifications, timeline, or questions for the business..."
+          ></textarea>
+          <div class="field-footer">
+            @if (form.controls.message.touched && form.controls.message.invalid) {
+              <span class="field-error" role="alert">
+                Please enter at least 5 characters (up to 5,000).
+              </span>
+            } @else {
+              <span id="modal-enquiry-message-hint" class="field-hint">
+                Responses appear in your real-time My Enquiries inbox.
+              </span>
+            }
+            <span class="char-count">{{ form.controls.message.value.length }}/5000</span>
+          </div>
+        </div>
+
+        <footer class="enquiry-modal-footer">
+          <button
+            type="button"
+            class="btn-secondary"
+            [disabled]="submitting()"
+            (click)="close()"
+          >
+            Cancel
+          </button>
+          <button type="submit" class="btn-primary" [disabled]="submitting()">
+            {{ submitting() ? 'Sending...' : 'Send Enquiry' }}
+          </button>
+        </footer>
+      </form>
+    }
+  </div>
+</div>

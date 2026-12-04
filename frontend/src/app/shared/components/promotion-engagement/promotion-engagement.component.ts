@@ -24,6 +24,11 @@ import {
   ReactionType,
 } from '../../../core/engagement/engagement.models';
 import { EngagementApiService } from '../../../core/engagement/engagement-api.service';
+import { BlacklistApiService } from '../../../core/blacklist/blacklist-api.service';
+import { BlacklistFormChecker } from '../../../core/blacklist/blacklist-field-checker';
+import { ContentReportModalService } from '../../../features/moderation/services/content-report-modal.service';
+import { BlacklistHighlightFieldComponent } from '../blacklist-highlight-field/blacklist-highlight-field.component';
+import { BlacklistSummaryComponent } from '../blacklist-summary/blacklist-summary.component';
 import { SkeletonLoaderComponent } from '../skeleton-loader/skeleton-loader.component';
 
 export interface ReactionConfig {
@@ -36,7 +41,7 @@ export interface ReactionConfig {
 @Component({
   selector: 'app-promotion-engagement',
   standalone: true,
-  imports: [DatePipe, FormsModule, SkeletonLoaderComponent],
+  imports: [DatePipe, FormsModule, SkeletonLoaderComponent, BlacklistHighlightFieldComponent, BlacklistSummaryComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './promotion-engagement.component.html',
   styleUrl: './promotion-engagement.component.scss',
@@ -47,6 +52,12 @@ export class PromotionEngagementComponent implements OnInit {
   private readonly authDialog = inject(AuthDialogService);
   private readonly notifications = inject(NotificationService);
   private readonly confirmation = inject(ConfirmationService);
+  private readonly reportModal = inject(ContentReportModalService);
+  private readonly blacklistApi = inject(BlacklistApiService);
+
+  protected readonly commentBlacklist = new BlacklistFormChecker(this.blacklistApi, {
+    comment_text: 'Comment',
+  });
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -476,9 +487,19 @@ export class PromotionEngagementComponent implements OnInit {
     this.replyingTo.set(null);
   }
 
+  protected onCommentBlacklistInput(value: string): void {
+    this.newCommentText.set(value);
+    this.commentBlacklist.scheduleCheck({ comment_text: value });
+  }
+
   protected async submitComment(event?: Event): Promise<void> {
     const text = this.newCommentText().trim();
     if (!text) return;
+    const check = await this.commentBlacklist.checkNow({ comment_text: text });
+    if (!check.valid) {
+      this.commentError.set(check.message ?? 'Your content contains restricted words or phrases.');
+      return;
+    }
 
     const anchor = (event?.currentTarget as HTMLElement) ?? null;
     const parentId = this.replyingTo()?.id ?? null;
@@ -623,38 +644,13 @@ export class PromotionEngagementComponent implements OnInit {
     });
   }
 
-  protected reportComment(comment: ContentComment, event?: Event): void {
-    if (this.isCommentReported(comment.id)) return;
-    const anchor = (event?.currentTarget as HTMLElement) ?? null;
-
-    void this.authDialog.requireAuthentication(
-      'Sign in to report this comment',
-      anchor,
-      async () => {
-        try {
-          const res = await firstValueFrom(
-            this.api.reportContent({
-              content_type: 'COMMENT',
-              content_id: comment.id,
-              report_reason: 'INAPPROPRIATE',
-              report_details: null,
-            }),
-          );
-          if (res.status === 'SUCCESS') {
-            this.reportedCommentIds.update((set) => {
-              const next = new Set(set);
-              next.add(comment.id);
-              return next;
-            });
-            this.commentActionFeedback.set('Comment reported for moderation review.');
-            setTimeout(() => this.commentActionFeedback.set(null), 2500);
-          }
-        } catch {
-          this.commentActionFeedback.set('Unable to report comment right now.');
-          setTimeout(() => this.commentActionFeedback.set(null), 2500);
-        }
-      },
-    );
+  protected reportComment(comment: ContentComment, _event?: Event): void {
+    this.reportModal.open({
+      contentType: 'COMMENT',
+      contentId: comment.id,
+      contentTitle: `Comment on ${this.postTitle()}`,
+      preview: comment.comment_text,
+    });
   }
 
   protected async deleteComment(commentId: number): Promise<void> {

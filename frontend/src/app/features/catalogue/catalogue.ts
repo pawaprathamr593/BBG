@@ -32,6 +32,7 @@ import {
   ProductMedia,
 } from './catalogue-api.service';
 import { WorkspaceDrawer } from '../../shared/workspace-drawer/workspace-drawer';
+import { ProductEditorDrawerComponent } from './product-editor-drawer/product-editor-drawer.component';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 import { SkeletonLoaderComponent } from '../../shared/components/skeleton-loader/skeleton-loader.component';
 import { PaginationComponent } from '../../shared/components/pagination/pagination.component';
@@ -83,6 +84,7 @@ const emptyProduct = (): ProductForm => ({
     FormsModule,
     RouterLink,
     WorkspaceDrawer,
+    ProductEditorDrawerComponent,
     StatusBadgeComponent,
     SkeletonLoaderComponent,
     PaginationComponent,
@@ -310,6 +312,7 @@ export class Catalogue implements OnInit {
   }
 
   readonly showForm = signal(false);
+  readonly editingProduct = signal<CatalogueProduct | null>(null);
   readonly showCategoryForm = signal(false);
   readonly detailProduct = signal<CatalogueProduct | null>(null);
   readonly detailMedia = signal<ProductMedia[]>([]);
@@ -400,56 +403,24 @@ export class Catalogue implements OnInit {
 
   openCreate(): void {
     if (!this.canCreate()) return;
-    this.editingId.set(null);
-    this.form = emptyProduct();
-    this.formError.set('');
-    this.clearSelectedMedia();
-    this.existingMedia.set([]);
-    this.stagedPrimaryIndex.set(0);
-    this.mediaError.set('');
+    this.editingProduct.set(null);
     this.showForm.set(true);
   }
 
   edit(product: CatalogueProduct): void {
     if (!this.canUpdate()) return;
-    this.editingId.set(product.id);
-    this.form = {
-      product_code: product.product_code,
-      product_name: product.product_name,
-      description: product.description ?? '',
-      category_id: product.category_id,
-      base_unit_id: product.base_unit_id,
-      brand_name: product.brand_name ?? '',
-      barcode: product.barcode ?? '',
-      cost_price: Number(product.cost_price) || 0,
-      selling_price: Number(product.selling_price) || 0,
-      tax_rate: Number(product.tax_rate) || 0,
-      publication_status: product.publication_status,
-    };
-    this.formError.set('');
-    this.clearSelectedMedia();
-    this.existingMedia.set([]);
-    this.stagedPrimaryIndex.set(-1);
-    this.mediaError.set('');
+    this.editingProduct.set(product);
     this.showForm.set(true);
-    const tenantId = this.tenantId();
-    if (tenantId)
-      this.api
-        .listProductMedia(tenantId, product.id)
-        .then((items) => {
-          this.existingMedia.set(items);
-          this.stagedPrimaryIndex.set(items.some((m) => m.is_primary === 1) ? -1 : 0);
-        })
-        .catch((error) => this.mediaError.set(this.auth.errorMessage(error)));
   }
 
   closeForm(): void {
-    if (this.saving()) return;
     this.showForm.set(false);
-    this.formError.set('');
-    this.clearSelectedMedia();
-    this.existingMedia.set([]);
-    this.mediaError.set('');
+    this.editingProduct.set(null);
+  }
+
+  async onProductEditorSaved(event: { productId: number; created: boolean }): Promise<void> {
+    this.notice.set(event.created ? 'Product created successfully.' : 'Product updated successfully.');
+    await this.loadProducts();
   }
 
   openCategoryCreate(): void {

@@ -58,9 +58,9 @@ export function mapMarketplaceProductToCardModel(
       ? ctxStorefront.whatsapp_enabled
       : (product.business?.whatsapp_enabled ?? false);
 
-  const whatsappNumber = whatsappEnabled
-    ? (ctxBusiness?.whatsapp_number ?? product.business?.whatsapp_number ?? null)
-    : null;
+  const whatsappAvailable =
+    whatsappEnabled &&
+    Boolean(ctxBusiness?.whatsapp_available ?? product.business?.whatsapp_available);
 
   return {
     id: product.id,
@@ -83,7 +83,7 @@ export function mapMarketplaceProductToCardModel(
       state: ctxBusiness?.state ?? product.business?.state ?? null,
       country_code: countryCode,
       whatsapp_enabled: whatsappEnabled,
-      whatsapp_number: whatsappNumber,
+      whatsapp_available: whatsappAvailable,
     },
     distance_km: product.distance_km,
     popularity: product.popularity ? { engagements: product.popularity.engagements } : undefined,
@@ -109,7 +109,7 @@ export function mapMarketplaceBusinessToCardModel(
     state: business.state,
     country_code: business.country_code ?? null,
     whatsapp_enabled: business.whatsapp_enabled,
-    whatsapp_number: business.whatsapp_enabled ? (business.whatsapp_number ?? null) : null,
+    whatsapp_available: business.whatsapp_enabled && Boolean(business.whatsapp_available),
     accept_online_orders: business.accept_online_orders,
     verified: true,
     rank: business.rank,

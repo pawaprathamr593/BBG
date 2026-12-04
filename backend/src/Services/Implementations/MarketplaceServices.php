@@ -78,6 +78,9 @@ final readonly class MarketplaceServices implements IMarketplaceServices
                 case 'getHomeSummary':
                     $resArr = $this->getHomeSummary($actionData);
                     break;
+                case 'listPublishedPlatformContent':
+                    $resArr = $this->getPublishedPlatformContent();
+                    break;
                 default:
                     $resArr['msgArr'][] = 'Unsupported marketplace read action.';
                     break;
@@ -320,14 +323,12 @@ final readonly class MarketplaceServices implements IMarketplaceServices
             $item['business'] = [
                 'business_name' => $row['business_name'],
                 'business_slug' => $row['business_slug'],
-                'logo_path' => $row['business_logo_path'],
+                'logo_path' => $this->s3Storage->resolveDownloadUrl($row['business_logo_path'] ?? null),
                 'city' => $row['city'],
                 'state' => $row['state'],
                 'country_code' => $row['country_code'] ?? 'IN',
                 'whatsapp_enabled' => (bool) ($row['whatsapp_enabled'] ?? false),
-                'whatsapp_number' => ((bool) ($row['whatsapp_enabled'] ?? false) && !empty($row['whatsapp_number']))
-                    ? $row['whatsapp_number']
-                    : null,
+                'whatsapp_available' => (bool) ($row['whatsapp_enabled'] ?? false) && !empty($row['whatsapp_number']),
             ];
             return $item;
         }, $rows['data']);
@@ -651,14 +652,12 @@ final readonly class MarketplaceServices implements IMarketplaceServices
             $item['business'] = [
                 'business_name' => $row['business_name'],
                 'business_slug' => $row['business_slug'],
-                'logo_path' => $row['business_logo_path'],
+                'logo_path' => $this->s3Storage->resolveDownloadUrl($row['business_logo_path'] ?? null),
                 'city' => $row['city'] ?? null,
                 'state' => $row['state'] ?? null,
                 'country_code' => $row['country_code'] ?? 'IN',
                 'whatsapp_enabled' => (bool) ($row['whatsapp_enabled'] ?? false),
-                'whatsapp_number' => ((bool) ($row['whatsapp_enabled'] ?? false) && !empty($row['whatsapp_number']))
-                    ? $row['whatsapp_number']
-                    : null,
+                'whatsapp_available' => (bool) ($row['whatsapp_enabled'] ?? false) && !empty($row['whatsapp_number']),
             ];
             $item['created_on'] = $row['created_on'];
             return $item;
@@ -734,18 +733,26 @@ final readonly class MarketplaceServices implements IMarketplaceServices
         return $resArr;
     }
 
+    private function getPublishedPlatformContent(): array
+    {
+        $rows = $this->dao->listPublishedPlatformContent($this->db);
+        if ($rows['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($rows, 'MarketplaceServices::getPublishedPlatformContent');
+        }
+        return ['status' => 'SUCCESS', 'msgArr' => [], 'data' => ['items' => $rows['data']]];
+    }
+
     private function publicBusiness(array $row, bool $includeAddress): array
     {
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
         $business = [
             'id' => (int) $row['id'],
+            'tenant_id' => isset($row['tenant_id']) ? (int) $row['tenant_id'] : null,
             'business_name' => $row['business_name'],
             'business_slug' => $row['business_slug'],
             'business_description' => $row['business_description'],
             'category_id' => $row['primary_category_id'] === null ? null : (int) $row['primary_category_id'],
             'category_name' => $row['category_name'],
-            'business_phone' => $row['business_phone'],
-            'business_email' => $row['business_email'],
             'logo_path' => $this->s3Storage->resolveDownloadUrl($row['logo_path'] ?? null),
             'cover_image_path' => $this->s3Storage->resolveDownloadUrl($row['cover_image_path'] ?? null),
             'city' => $row['city'],
@@ -753,11 +760,12 @@ final readonly class MarketplaceServices implements IMarketplaceServices
             'postal_code' => $row['postal_code'],
             'country_code' => $row['country_code'] ?? 'IN',
             'whatsapp_enabled' => (bool) $row['whatsapp_enabled'],
+            'whatsapp_available' => (bool) $row['whatsapp_enabled'] && !empty($row['whatsapp_number']),
+            'directions_available' => (($row['latitude'] ?? null) !== null && ($row['longitude'] ?? null) !== null)
+                || trim((string) ($row['address_line_1'] ?? '')) !== ''
+                || trim((string) ($row['city'] ?? '')) !== '',
             'accept_online_orders' => (bool) $row['accept_online_orders'],
         ];
-        if ((bool) $row['whatsapp_enabled'] && !empty($row['whatsapp_number'])) {
-            $business['whatsapp_number'] = $row['whatsapp_number'];
-        }
         if ($includeAddress) {
             $business['address'] = [
                 'address_line_1' => $row['address_line_1'],
@@ -766,10 +774,6 @@ final readonly class MarketplaceServices implements IMarketplaceServices
                 'state' => $row['state'],
                 'postal_code' => $row['postal_code'],
                 'country_code' => $row['country_code'],
-            ];
-            $business['location'] = [
-                'latitude' => $row['latitude'],
-                'longitude' => $row['longitude'],
             ];
         }
         $resArr['status'] = 'SUCCESS';
@@ -871,9 +875,7 @@ final readonly class MarketplaceServices implements IMarketplaceServices
                 'state' => $row['state'] ?? null,
                 'country_code' => $row['country_code'] ?? 'IN',
                 'whatsapp_enabled' => (bool) ($row['whatsapp_enabled'] ?? false),
-                'whatsapp_number' => ((bool) ($row['whatsapp_enabled'] ?? false) && !empty($row['whatsapp_number']))
-                    ? $row['whatsapp_number']
-                    : null,
+                'whatsapp_available' => (bool) ($row['whatsapp_enabled'] ?? false) && !empty($row['whatsapp_number']),
             ];
         }
         $resArr['status'] = 'SUCCESS';

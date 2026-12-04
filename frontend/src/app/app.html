@@ -198,6 +198,7 @@
             <span>Sign in</span>
           </a>
         } @else {
+          <app-notification-bell />
           <app-user-profile-drawer />
         }
       </div>
@@ -232,9 +233,15 @@
       </nav>
       <span class="copyright">© {{ currentYear }} BBG</span>
     </footer>
+    <app-public-bottom-nav
+      [items]="marketplaceMobileNavItems"
+      ariaLabel="Marketplace mobile navigation"
+    />
   }
 </div>
 <app-toast-host />
 <app-confirmation-dialog />
 <app-auth-popup />
+<app-whatsapp-capture-popup />
+<app-content-report-dialog />
 <app-pwa-install-popup />

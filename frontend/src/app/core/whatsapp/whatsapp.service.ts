@@ -1,4 +1,8 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
+import { AuthDialogService } from '../auth/auth-dialog.service';
+import { AuthService } from '../auth/auth.service';
+import { EngagementApiService } from '../engagement/engagement-api.service';
+import { NotificationService } from '../notifications/notification.service';
 
 /**
  * Standard ISO 3166-1 alpha-2 country codes to international telephone calling codes (ITU-T E.164).
@@ -48,10 +52,27 @@ export const COUNTRY_CALLING_CODES: Record<string, string> = {
   KZ: '7',
 };
 
+export interface WhatsAppInitiationPayload {
+  business_slug: string;
+  product_id?: number;
+  context_type: 'business' | 'product' | 'product_price';
+  source_surface: string;
+}
+
+const VISITOR_CONTACT_KEY = 'bbg_visitor_contact_v1';
+
 @Injectable({
   providedIn: 'root',
 })
 export class WhatsAppService {
+  private readonly auth = inject(AuthService, { optional: true });
+  private readonly authDialog = inject(AuthDialogService, { optional: true });
+  private readonly engagementApi = inject(EngagementApiService, { optional: true });
+  private readonly notifications = inject(NotificationService, { optional: true });
+
+  readonly pendingCapture = signal<WhatsAppInitiationPayload | null>(null);
+  readonly submittingCapture = signal(false);
+  readonly captureError = signal('');
   /**
    * Normalizes any input telephone number into a valid international digits-only format suitable for wa.me.
    *
@@ -215,15 +236,151 @@ export class WhatsAppService {
   }
 
   /**
-   * Determines whether WhatsApp enquiry is available for the given contact.
+   * Initiates a logged-in business WhatsApp enquiry via the backend tracking endpoint.
+   * Guests are prompted to sign in. Raw phone numbers are never exposed.
+   */
+  initiateBusinessWhatsApp(
+    businessSlug: string,
+    sourceSurface: string = 'marketplace',
+  ): boolean {
+    return this.initiateViaBackend({
+      business_slug: businessSlug,
+      context_type: 'business',
+      source_surface: sourceSurface,
+    });
+  }
+
+  /**
+   * Initiates a logged-in product WhatsApp enquiry via the backend tracking endpoint.
+   */
+  initiateProductWhatsApp(
+    businessSlug: string,
+    productId: number | undefined,
+    contextType: 'product' | 'product_price' = 'product',
+    sourceSurface: string = 'marketplace',
+  ): boolean {
+    return this.initiateViaBackend({
+      business_slug: businessSlug,
+      ...(productId ? { product_id: productId } : {}),
+      context_type: contextType,
+      source_surface: sourceSurface,
+    });
+  }
+
+  private initiateViaBackend(payload: WhatsAppInitiationPayload): boolean {
+    if (!this.engagementApi || !payload.business_slug.trim()) {
+      return false;
+    }
+    if (this.auth?.isAuthenticated()) {
+      return this.dispatchWhatsAppInitiation(payload);
+    }
+    const saved = this.readSavedVisitorContact();
+    if (saved) {
+      return this.dispatchWhatsAppInitiation({ ...payload, ...saved });
+    }
+    this.captureError.set('');
+    this.pendingCapture.set(payload);
+    return true;
+  }
+
+  submitCapturedContact(contact: { full_name: string; mobile: string; email?: string }): void {
+    const pending = this.pendingCapture();
+    if (!pending || this.submittingCapture()) return;
+    const fullName = contact.full_name.trim();
+    const mobile = contact.mobile.trim();
+    const email = contact.email?.trim() || '';
+    const digits = mobile.replace(/\D/g, '');
+    if (!fullName) {
+      this.captureError.set('Please enter your name.');
+      return;
+    }
+    if (digits.length < 8 || digits.length > 15) {
+      this.captureError.set('Please enter a valid mobile number (8 to 15 digits).');
+      return;
+    }
+    const stored = { full_name: fullName, mobile, ...(email ? { email } : {}) };
+    this.writeSavedVisitorContact(stored);
+    this.dispatchWhatsAppInitiation({ ...pending, ...stored }, true);
+  }
+
+  cancelCapture(): void {
+    if (this.submittingCapture()) return;
+    this.pendingCapture.set(null);
+    this.captureError.set('');
+  }
+
+  private dispatchWhatsAppInitiation(
+    payload: WhatsAppInitiationPayload & { full_name?: string; mobile?: string; email?: string },
+    fromCapture = false,
+  ): boolean {
+    if (!this.engagementApi) return false;
+    if (fromCapture) {
+      this.submittingCapture.set(true);
+      this.captureError.set('');
+    }
+    this.engagementApi.initiateWhatsApp(payload).subscribe({
+      next: (res) => {
+        if (fromCapture) this.submittingCapture.set(false);
+        if (res.status === 'SUCCESS' && !Array.isArray(res.data) && res.data?.whatsapp_url) {
+          if (fromCapture) this.pendingCapture.set(null);
+          this.openWhatsAppUrl(res.data.whatsapp_url);
+        } else {
+          const msg = res.msgArr?.[0] ?? 'Unable to open WhatsApp for this business.';
+          if (fromCapture) this.captureError.set(msg);
+          else this.notifications?.error(msg);
+        }
+      },
+      error: () => {
+        if (fromCapture) this.submittingCapture.set(false);
+        const msg = 'Unable to initiate WhatsApp right now. Please try again.';
+        if (fromCapture) this.captureError.set(msg);
+        else this.notifications?.error(msg);
+      },
+    });
+    return true;
+  }
+
+  private readSavedVisitorContact(): { full_name: string; mobile: string; email?: string } | null {
+    try {
+      const raw = globalThis.sessionStorage?.getItem(VISITOR_CONTACT_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { full_name?: string; mobile?: string; email?: string };
+      const name = String(parsed.full_name ?? '').trim();
+      const mobile = String(parsed.mobile ?? '').trim();
+      const digits = mobile.replace(/\D/g, '');
+      if (!name || digits.length < 8 || digits.length > 15) return null;
+      return {
+        full_name: name,
+        mobile,
+        ...(parsed.email?.trim() ? { email: parsed.email.trim() } : {}),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private writeSavedVisitorContact(contact: { full_name: string; mobile: string; email?: string }): void {
+    try {
+      globalThis.sessionStorage?.setItem(VISITOR_CONTACT_KEY, JSON.stringify(contact));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  /**
+   * Determines whether WhatsApp enquiry is available for the given contact or capability flag.
    */
   isWhatsAppAvailable(
     phone: string | null | undefined,
     whatsappEnabled: boolean | null | undefined = true,
     countryCode?: string | null,
+    whatsappAvailableFlag?: boolean | null,
   ): boolean {
     if (whatsappEnabled === false) {
       return false;
+    }
+    if (whatsappAvailableFlag === true) {
+      return true;
     }
     return this.normalizePhoneNumber(phone, countryCode) !== null;
   }

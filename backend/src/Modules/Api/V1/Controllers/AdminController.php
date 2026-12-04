@@ -54,14 +54,18 @@ final class AdminController
             '/api/v1/admin/categories/stats' => 'getCategoryStatistics',
             '/api/v1/admin/analytics/summary' => 'getAdminAnalyticsSummary',
             '/api/v1/admin/analytics/trends' => 'getAdminAnalyticsTrends',
+            '/api/v1/admin/analytics/dashboard' => 'getPlatformAnalyticsDashboard',
+            '/api/v1/admin/analytics/export' => 'exportPlatformAnalytics',
             '/api/v1/admin/moderation/queue' => 'listModerationQueue',
             '/api/v1/admin/moderation/history' => 'listModerationHistory',
             '/api/v1/admin/health/summary' => 'getSafeSystemHealth',
             '/api/v1/admin/plans/list' => 'listAdminPlans',
             '/api/v1/admin/businesses/pan/queue' => 'listAdminPanQueue',
             '/api/v1/admin/businesses/pan/detail' => 'getAdminPanDetail',
+            '/api/v1/admin/platform-content/list' => 'listPlatformContent',
         ];
         $manageActions = [
+            '/api/v1/admin/platform-content/save' => 'savePlatformContent',
             '/api/v1/admin/users/suspend' => 'suspendPlatformUser',
             '/api/v1/admin/users/restore' => 'restorePlatformUser',
             '/api/v1/admin/businesses/approve' => 'approveBusiness',

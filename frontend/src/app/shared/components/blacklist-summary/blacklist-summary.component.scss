@@ -1,0 +1,68 @@
+.blacklist-alert {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  background: rgba(220, 38, 38, 0.08);
+  color: var(--bbg-text-primary, #0f172a);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.blacklist-alert-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+
+  strong {
+    display: block;
+    font-size: 0.88rem;
+    color: #b91c1c;
+  }
+
+  p {
+    margin: 2px 0 0;
+    font-size: 0.82rem;
+    color: var(--bbg-text-secondary, #475569);
+  }
+}
+
+.blacklist-alert-icon {
+  font-size: 1.05rem;
+  color: #dc2626;
+  line-height: 1.2;
+}
+
+.blacklist-term-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+  }
+}
+
+.bw-chip {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(220, 38, 38, 0.2);
+  color: #991b1b;
+  font-weight: 700;
+}
+
+:host-context(html[data-theme='dark']) {
+  .blacklist-alert-head strong {
+    color: #fca5a5;
+  }
+
+  .bw-chip {
+    background: rgba(248, 113, 113, 0.25);
+    color: #fecaca;
+  }
+}

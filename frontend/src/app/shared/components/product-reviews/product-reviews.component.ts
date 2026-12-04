@@ -13,6 +13,11 @@ import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
 import { AuthDialogService } from '../../../core/auth/auth-dialog.service';
 import { ConfirmationService, NotificationService } from '../../../core/notifications';
+import { BlacklistApiService } from '../../../core/blacklist/blacklist-api.service';
+import { BlacklistFormChecker } from '../../../core/blacklist/blacklist-field-checker';
+import { BlacklistHighlightFieldComponent } from '../blacklist-highlight-field/blacklist-highlight-field.component';
+import { BlacklistSummaryComponent } from '../blacklist-summary/blacklist-summary.component';
+import { ContentReportModalService } from '../../../features/moderation/services/content-report-modal.service';
 import { ProductReview, ProductRatingSummary } from '../../../core/reviews/product-review.models';
 import { ProductReviewApiService } from '../../../core/reviews/product-review-api.service';
 import { S3UploadService } from '../../../core/storage/s3-upload.service';
@@ -31,6 +36,8 @@ import { SkeletonLoaderComponent } from '../skeleton-loader/skeleton-loader.comp
     RatingSummaryComponent,
     EmptyStateComponent,
     SkeletonLoaderComponent,
+    BlacklistHighlightFieldComponent,
+    BlacklistSummaryComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './product-reviews.component.html',
@@ -43,6 +50,13 @@ export class ProductReviewsComponent implements OnInit {
   private readonly s3Upload = inject(S3UploadService);
   private readonly notifications = inject(NotificationService);
   private readonly confirmation = inject(ConfirmationService);
+  private readonly reportModal = inject(ContentReportModalService);
+  private readonly blacklistApi = inject(BlacklistApiService);
+
+  protected readonly reviewBlacklist = new BlacklistFormChecker(this.blacklistApi, {
+    review_title: 'Review headline',
+    review_text: 'Written feedback',
+  });
 
   readonly productId = input.required<number>();
   readonly productName = input<string>('Product');
@@ -268,10 +282,25 @@ export class ProductReviewsComponent implements OnInit {
     });
   }
 
+  protected onReviewBlacklistInput(): void {
+    this.reviewBlacklist.scheduleCheck({
+      review_title: this.formTitle(),
+      review_text: this.formText(),
+    });
+  }
+
   protected async submitReview(): Promise<void> {
     const text = this.formText().trim();
     if (!text || text.length < 5) {
       this.submitError.set('Please provide a detailed review of at least 5 characters.');
+      return;
+    }
+    const check = await this.reviewBlacklist.checkNow({
+      review_title: this.formTitle().trim(),
+      review_text: text,
+    });
+    if (!check.valid) {
+      this.submitError.set(check.message ?? 'Your content contains restricted words or phrases.');
       return;
     }
 
@@ -464,13 +493,13 @@ export class ProductReviewsComponent implements OnInit {
     }
   }
 
-  protected openReportModal(reviewId: number, event?: Event): void {
-    const anchor = (event?.currentTarget as HTMLElement) ?? null;
-    void this.authDialog.requireAuthentication('Sign in to report this review', anchor, () => {
-      this.reportingReviewId.set(reviewId);
-      this.reportReason.set('Spam or inappropriate content');
-      this.reportDetails.set('');
-      this.reportSuccess.set(null);
+  protected openReportModal(reviewId: number, _event?: Event): void {
+    const rev = this.reviews().find((r) => r.id === reviewId);
+    this.reportModal.open({
+      contentType: 'REVIEW',
+      contentId: reviewId,
+      contentTitle: rev?.review_title || `Review on ${this.productName()}`,
+      preview: rev?.review_text ?? null,
     });
   }
 

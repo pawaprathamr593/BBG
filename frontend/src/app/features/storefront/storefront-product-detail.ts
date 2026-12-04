@@ -16,17 +16,30 @@ import {
 } from '../../core/marketplace/marketplace-api.service';
 import { StorefrontContextService } from './storefront-context.service';
 import { StorefrontSeoService } from './storefront-seo.service';
+import { EngagementApiService } from '../../core/engagement/engagement-api.service';
+import { AuthDialogService } from '../../core/auth/auth-dialog.service';
+import { AuthService } from '../../core/auth/auth.service';
+import { NotificationService } from '../../core/notifications/notification.service';
 import { WhatsAppService } from '../../core/whatsapp/whatsapp.service';
+import { ContentReportModalService } from '../moderation/services/content-report-modal.service';
+import { SendEnquiryModalComponent } from '../../shared/components/send-enquiry-modal/send-enquiry-modal.component';
 import {
   BreadcrumbsComponent,
   BreadcrumbItem,
 } from '../../shared/components/breadcrumbs/breadcrumbs.component';
 import { ProductReviewsComponent } from '../../shared/components/product-reviews/product-reviews.component';
+import { ProductEditorDrawerComponent } from '../catalogue/product-editor-drawer/product-editor-drawer.component';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-storefront-product-detail',
-  imports: [RouterLink, BreadcrumbsComponent, ProductReviewsComponent],
+  imports: [
+    RouterLink,
+    BreadcrumbsComponent,
+    ProductReviewsComponent,
+    SendEnquiryModalComponent,
+    ProductEditorDrawerComponent,
+  ],
   templateUrl: './storefront-product-detail.html',
   styleUrl: './storefront-product-detail.scss',
 })
@@ -35,7 +48,15 @@ export class StorefrontProductDetail implements OnInit {
   private readonly api = inject(MarketplaceApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly seo = inject(StorefrontSeoService);
+  private readonly engagementApi = inject(EngagementApiService);
+  private readonly auth = inject(AuthService);
+  private readonly authDialog = inject(AuthDialogService);
+  private readonly notifications = inject(NotificationService);
   private readonly whatsApp = inject(WhatsAppService);
+  private readonly reportModal = inject(ContentReportModalService);
+  private readonly recordedViewIds = new Set<number>();
+  readonly enquiryModalOpen = signal(false);
+  readonly productEditorOpen = signal(false);
 
   readonly detail = signal<MarketplaceProductDetail | null>(null);
   readonly selectedMedia = signal<MarketplaceMedia | null>(null);
@@ -111,6 +132,10 @@ export class StorefrontProductDetail implements OnInit {
       if (!value || !business) return;
 
       const product = value.product;
+      if (product.id && !this.recordedViewIds.has(product.id)) {
+        this.recordedViewIds.add(product.id);
+        this.engagementApi.recordView('PRODUCT', product.id).subscribe({ error: () => undefined });
+      }
       const businessName = business.storefront.title || business.business.business_name;
       const description =
         product.description ||
@@ -191,12 +216,7 @@ export class StorefrontProductDetail implements OnInit {
   get isWhatsAppAvailable(): boolean {
     const biz = this.context.detail()?.business;
     const storefront = this.context.detail()?.storefront;
-    const country = biz?.address?.country_code ?? biz?.country_code;
-    return this.whatsApp.isWhatsAppAvailable(
-      biz?.whatsapp_number,
-      storefront?.whatsapp_enabled,
-      country,
-    );
+    return Boolean(storefront?.whatsapp_enabled && biz?.whatsapp_available);
   }
 
   hasValidPrice(price: number | string | null | undefined): boolean {
@@ -213,16 +233,10 @@ export class StorefrontProductDetail implements OnInit {
     }).format(numeric);
   }
 
-  get whatsappUrl(): string | null {
-    const product = this.detail()?.product;
+  openSendEnquiry(): void {
     const biz = this.context.detail()?.business;
-    if (!product || !biz) return null;
-    const country = biz.address?.country_code ?? biz.country_code;
-    const showPrice = this.context.detail()?.storefront?.show_prices;
-    if (!showPrice || !this.hasValidPrice(product.selling_price)) {
-      return this.whatsApp.buildProductPriceEnquiryUrl(product.product_name, biz.whatsapp_number, country);
-    }
-    return this.whatsApp.buildProductEnquiryUrl(product.product_name, biz.whatsapp_number, country);
+    if (!biz) return;
+    this.enquiryModalOpen.set(true);
   }
 
   onWhatsAppEnquiry(event?: Event): void {
@@ -232,12 +246,54 @@ export class StorefrontProductDetail implements OnInit {
     const product = this.detail()?.product;
     const biz = this.context.detail()?.business;
     if (!product || !biz) return;
-    const country = biz.address?.country_code ?? biz.country_code;
     const showPrice = this.context.detail()?.storefront?.show_prices;
-    if (!showPrice || !this.hasValidPrice(product.selling_price)) {
-      this.whatsApp.openProductPriceEnquiry(product.product_name, biz.whatsapp_number, country);
-    } else {
-      this.whatsApp.openProductEnquiry(product.product_name, biz.whatsapp_number, country);
+    const contextType =
+      !showPrice || !this.hasValidPrice(product.selling_price) ? 'product_price' : 'product';
+    this.whatsApp.initiateProductWhatsApp(
+      biz.business_slug,
+      product.id,
+      contextType,
+      'storefront_product_detail',
+    );
+  }
+
+  openProductEditor(): void {
+    if (!this.context.canEditProducts()) return;
+    this.productEditorOpen.set(true);
+  }
+
+  reportProduct(detail: MarketplaceProductDetail): void {
+    this.reportModal.open({
+      contentType: 'PRODUCT',
+      contentId: detail.product.id,
+      contentTitle: detail.product.product_name,
+      businessName: this.context.detail()?.business?.business_name ?? null,
+      preview: detail.product.description ?? null,
+    });
+  }
+
+  closeProductEditor(): void {
+    this.productEditorOpen.set(false);
+  }
+
+  async onProductSaved(): Promise<void> {
+    const routeSlug = this.route.snapshot.paramMap.get('productSlug') || '';
+    const publicId = routeSlug.slice(routeSlug.lastIndexOf('-') + 1);
+    if (!this.slug || !publicId || publicId === routeSlug) return;
+    try {
+      const response = await firstValueFrom(this.api.getStorefrontProduct(this.slug, publicId));
+      if (response.status === 'SUCCESS' && response.data && !Array.isArray(response.data)) {
+        const value = response.data as MarketplaceProductDetail;
+        this.detail.set(value);
+        const defaultMedia =
+          value.product.media?.find((m) => m.url && m.media_type === 'IMAGE' && m.is_primary) ||
+          value.product.media?.find((m) => m.url && m.media_type === 'IMAGE') ||
+          value.product.media?.[0] ||
+          null;
+        this.selectedMedia.set(defaultMedia);
+      }
+    } catch {
+      // Keep current product detail on transient refresh failure.
     }
   }
 }

@@ -12,6 +12,7 @@
   display: flex;
   min-height: 100dvh;
   flex-direction: column;
+  padding-top: 0;
   background: var(--bbg-surface-page, var(--surface-page));
   color: var(--store-ink);
 }
@@ -21,6 +22,7 @@
   top: 0;
   z-index: 1200;
   width: 100%;
+  margin: 0;
   box-shadow: 0 4px 20px rgba(11, 48, 32, 0.14);
 }
 .store-header::before {
@@ -121,6 +123,7 @@
   font-size: 0.8125rem;
   font-weight: 650;
   text-decoration: none;
+  white-space: nowrap;
   border-radius: var(--bbg-radius-full, 9999px);
   transition: all 0.16s ease;
 }
@@ -428,10 +431,84 @@
   font-size: 0.75rem;
 }
 
+.footer-powered-col {
+  min-width: 0;
+}
+
+.footer-powered-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 340px;
+  padding: 14px 16px;
+  border-radius: var(--bbg-radius-md, 12px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--footer-muted);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.footer-column > a.footer-powered-card:hover {
+  transform: none;
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+}
+
+.footer-powered-card:focus-visible {
+  outline: 2px solid var(--bbg-focus-ring, var(--bbg-brand-accent));
+  outline-offset: 2px;
+}
+
+.footer-bbg-logo-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border-radius: var(--bbg-radius-sm, 10px);
+  background: #ffffff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+.footer-bbg-logo {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  display: block;
+}
+
+.footer-powered-name {
+  color: #ffffff;
+  font-size: 0.9rem;
+  font-weight: 750;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.footer-powered-desc {
+  margin: 0;
+  color: var(--footer-muted);
+  font-size: 0.78rem;
+  line-height: 1.55;
+}
+
 .footer-powered strong {
   color: #e3eee7;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+@media (max-width: 1180px) {
+  .store-nav .nav-link {
+    padding: 5px 9px;
+    font-size: 0.76rem;
+  }
 }
 
 @media (max-width: 1000px) {
@@ -580,6 +657,9 @@
 }
 
 @media (max-width: 640px) {
+  .store-shell {
+    --bbg-header-height: 52px;
+  }
   .header-inner {
     width: calc(100% - 28px);
     min-height: 52px;
@@ -633,6 +713,16 @@
   }
   .footer-brand-block {
     grid-column: 1 / -1;
+  }
+  .footer-powered-col {
+    grid-column: 1 / -1;
+  }
+  .footer-powered-card {
+    max-width: 100%;
+  }
+  .footer-bbg-logo {
+    width: 64px;
+    height: 64px;
   }
   .footer-bottom {
     min-height: 62px;
@@ -695,5 +785,69 @@
   .account:hover,
   .footer-column > a:hover {
     transform: none;
+  }
+}
+
+.store-mobile-marketplace-link {
+  display: none;
+}
+
+@media (max-width: 767.98px) {
+  .store-shell {
+    --bbg-filter-fab-bottom: max(86px, calc(env(safe-area-inset-bottom, 0px) + 82px));
+    padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .store-mobile-marketplace-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 30px;
+    padding: 0 10px;
+    border-radius: var(--bbg-radius-full, 9999px);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+    font-size: 0.74rem;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+
+    svg {
+      width: 14px;
+      height: 14px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.2);
+    }
+  }
+
+  .store-topbar-actions .account,
+  :host ::ng-deep .store-topbar-actions app-user-profile-drawer .profile-trigger,
+  .store-mobile-nav-actions .store-nav-sign-in-link {
+    display: none !important;
+  }
+
+  .store-nav > a.nav-link {
+    display: none;
+  }
+
+  .store-nav .store-mobile-nav-actions {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+  }
+}
+
+@media (min-width: 420.02px) and (max-width: 767.98px) {
+  .store-header:not(:has(.store-nav-install-btn)) .store-menu-toggle {
+    display: none;
   }
 }

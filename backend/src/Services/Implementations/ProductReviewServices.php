@@ -6,6 +6,7 @@ namespace App\Services\Implementations;
 
 use App\Dao\ProductReviewDao;
 use App\Services\Interfaces\IAuthServices;
+use App\Services\Interfaces\IBlacklistServices;
 use App\Services\Interfaces\IProductReviewServices;
 use App\Utils\AwsS3Storage;
 use Psr\Log\LoggerInterface;
@@ -20,6 +21,7 @@ final readonly class ProductReviewServices implements IProductReviewServices
         private IAuthServices $authServices,
         private AwsS3Storage $s3Storage,
         private LoggerInterface $logger,
+        private IBlacklistServices $blacklistServices,
     ) {}
 
     public function getReviews(array $productReviewParam): array
@@ -33,6 +35,7 @@ final readonly class ProductReviewServices implements IProductReviewServices
             return match ($actionType) {
                 'listProductReviews' => $this->listProductReviews($actionData),
                 'getProductRatingSummary' => $this->getProductRatingSummary($actionData),
+                'listBusinessReviews' => $this->listBusinessReviews($actionData),
                 default => ['status' => 'FAILED', 'msgArr' => ['Unsupported review read action: ' . $actionType], 'data' => []],
             };
         } catch (Throwable $exception) {
@@ -132,6 +135,50 @@ final readonly class ProductReviewServices implements IProductReviewServices
         return $resArr;
     }
 
+    private function listBusinessReviews(array $actionData): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $businessSlug = strtolower($this->filterText($actionData['business_slug'] ?? '', 180));
+        if ($businessSlug === '' || preg_match('/^[a-z0-9-]+$/', $businessSlug) !== 1) {
+            $resArr['msgArr'][] = 'A valid business_slug is required.';
+            return $resArr;
+        }
+
+        $page = $this->positiveInt($actionData['page'] ?? 1) ?? 1;
+        $pageSize = min(20, $this->positiveInt($actionData['page_size'] ?? 6) ?? 6);
+
+        $result = $this->dao->getBusinessReviews(
+            $this->db,
+            $businessSlug,
+            $pageSize,
+            ($page - 1) * $pageSize,
+        );
+        if ($result['status'] !== 'SUCCESS') {
+            return $result;
+        }
+
+        $items = $result['data']['items'];
+        foreach ($items as &$item) {
+            $rawPath = isset($item['product_image_path']) ? (string) $item['product_image_path'] : '';
+            $item['product_image_url'] = $rawPath !== '' ? $this->s3Storage->resolveDownloadUrl($rawPath) : null;
+            unset($item['product_image_path']);
+        }
+        unset($item);
+
+        $resArr['status'] = 'SUCCESS';
+        $resArr['data'] = [
+            'summary' => $result['data']['summary'],
+            'items' => $items,
+            'pagination' => [
+                'page' => $page,
+                'page_size' => $pageSize,
+                'total_count' => $result['data']['total_count'],
+                'total_pages' => $pageSize > 0 ? (int) ceil($result['data']['total_count'] / $pageSize) : 0,
+            ],
+        ];
+        return $resArr;
+    }
+
     private function getProductRatingSummary(array $actionData): array
     {
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
@@ -174,6 +221,13 @@ final readonly class ProductReviewServices implements IProductReviewServices
         }
 
         $title = $this->nullableText($actionData['review_title'] ?? null, 180);
+        $blacklist = $this->blacklistServices->validateFields([
+            'review_title' => $title,
+            'review_text' => $text,
+        ]);
+        if (!$blacklist['valid']) {
+            return $this->blacklistServices->buildFailureResponse($blacklist);
+        }
         $rawMedia = is_array($actionData['media'] ?? null) ? $actionData['media'] : [];
         $media = [];
         foreach ($rawMedia as $item) {
@@ -272,6 +326,13 @@ final readonly class ProductReviewServices implements IProductReviewServices
         }
 
         $title = $this->nullableText($actionData['review_title'] ?? null, 180);
+        $blacklist = $this->blacklistServices->validateFields([
+            'review_title' => $title,
+            'review_text' => $text,
+        ]);
+        if (!$blacklist['valid']) {
+            return $this->blacklistServices->buildFailureResponse($blacklist);
+        }
 
         $media = null;
         if (array_key_exists('media', $actionData) && is_array($actionData['media'])) {

@@ -104,6 +104,58 @@
   box-shadow: var(--bbg-shadow-sm);
 }
 
+.btn-card-edit-float {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--bbg-glass-border, rgba(15, 23, 42, 0.14));
+  background: color-mix(in srgb, var(--bbg-surface-card, #ffffff) 90%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--bbg-text-primary, #0f172a);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
+  cursor: pointer;
+  transition:
+    transform 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease,
+    border-color 0.16s ease;
+
+  svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  &:hover {
+    transform: translateY(-1px);
+    background: var(--bbg-brand-primary, #174d35);
+    border-color: var(--bbg-brand-primary, #174d35);
+    color: #ffffff;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--bbg-brand-primary, #174d35);
+    outline-offset: 2px;
+  }
+
+  @media (pointer: coarse) {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .media-count-badge {
   position: absolute;
   bottom: 10px;
@@ -521,5 +573,27 @@
 
   .bbg-product-card:hover {
     transform: none;
+  }
+}
+
+.btn-action-report-subtle {
+  flex: 0 0 auto;
+  min-width: 34px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--bbg-border-subtle, rgba(15, 23, 42, 0.14));
+  background: transparent;
+  color: var(--bbg-text-secondary, #64748b);
+  cursor: pointer;
+  font-size: 0.9rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  &:hover {
+    color: #dc2626;
+    border-color: rgba(220, 38, 38, 0.35);
+    background: rgba(220, 38, 38, 0.06);
   }
 }

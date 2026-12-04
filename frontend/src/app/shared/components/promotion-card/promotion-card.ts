@@ -14,6 +14,8 @@ import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AuthDialogService } from '../../../core/auth/auth-dialog.service';
 import { EngagementApiService } from '../../../core/engagement/engagement-api.service';
+import { NotificationService } from '../../../core/notifications/notification.service';
+import { ContentReportModalService } from '../../../features/moderation/services/content-report-modal.service';
 import type { CardMediaModel, PromotionCardModel } from '../../models/marketplace-card.models';
 import { PromotionEngagementComponent } from '../promotion-engagement/promotion-engagement.component';
 import { SkeletonLoaderComponent } from '../skeleton-loader/skeleton-loader.component';
@@ -37,10 +39,14 @@ export class PromotionCard {
   private readonly router = inject(Router);
   private readonly engagementApi = inject(EngagementApiService);
   private readonly authDialog = inject(AuthDialogService);
+  private readonly notifications = inject(NotificationService, { optional: true });
+  private readonly reportModal = inject(ContentReportModalService);
 
   readonly promotion = input.required<PromotionCardModel>();
   readonly label = input('BBG PROMOTION');
+  readonly canEdit = input(false);
   readonly selected = output<PromotionCardModel>();
+  readonly editRequested = output<PromotionCardModel>();
 
   protected readonly logoError = signal(false);
   protected readonly imageLoading = signal(true);
@@ -177,33 +183,34 @@ export class PromotionCard {
     }
     this.writeSavedIds(savedIds);
     this.isSaved.set(nextSaved);
-    this.saveFeedback.set(nextSaved ? 'Promotion saved to your bookmarks.' : 'Removed from saved.');
+    const saveMsg = nextSaved ? 'Promotion saved to your bookmarks.' : 'Removed from saved.';
+    this.saveFeedback.set(saveMsg);
+    this.notifications?.info(saveMsg);
     setTimeout(() => this.saveFeedback.set(null), 2200);
   }
 
   protected toggleReportPanel(event: Event): void {
     event.stopPropagation();
-    if (this.reportOpen()) {
-      this.closeReportPanel();
-      return;
-    }
-
-    const anchor = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-    void this.authDialog.requireAuthentication(
-      'Sign in to report this promotional post',
-      anchor,
-      () => {
-        this.reportError.set(null);
-        this.reportFeedback.set(null);
-        this.reportOpen.set(true);
-      },
-    );
+    const promo = this.promotion();
+    this.reportModal.open({
+      contentType: 'POST',
+      contentId: promo.id,
+      contentTitle: promo.post_title || 'Promotional Post #' + promo.id,
+      businessName: promo.business_name ?? null,
+      preview: null,
+    });
   }
 
   protected closeReportPanel(): void {
     this.reportOpen.set(false);
     this.reportError.set(null);
     this.reportDetails.set('');
+  }
+
+  protected onEditClick(event: Event): void {
+    event.stopPropagation();
+    event.preventDefault();
+    this.editRequested.emit(this.promotion());
   }
 
   protected async submitReport(): Promise<void> {
@@ -226,10 +233,11 @@ export class PromotionCard {
       this.reportOpen.set(false);
       this.reportDetails.set('');
       this.reportFeedback.set('Report submitted for moderation review.');
+      this.notifications?.success('Report submitted for moderation review.');
     } catch (err) {
-      this.reportError.set(
-        err instanceof Error ? err.message : 'Unable to submit report right now.',
-      );
+      const msg = err instanceof Error ? err.message : 'Unable to submit report right now.';
+      this.reportError.set(msg);
+      this.notifications?.error(msg);
     } finally {
       this.submittingReport.set(false);
     }

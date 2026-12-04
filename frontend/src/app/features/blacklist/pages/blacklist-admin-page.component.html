@@ -1,0 +1,138 @@
+<main class="module-page" aria-label="Blacklisted words management">
+  <header class="page-heading">
+    <div>
+      <p class="eyebrow">PLATFORM ADMINISTRATION / BLACKLIST</p>
+      <h1>Blacklisted Words Management</h1>
+      <p class="intro">
+        Manage global restricted words and phrases enforced across all publishable BBG content.
+      </p>
+    </div>
+    <div class="heading-buttons">
+      <button type="button" class="secondary-action" (click)="openCreate()">
+        + Add Restricted Term
+      </button>
+      <button type="button" class="refresh" [disabled]="loading()" (click)="load()">
+        ↻ Refresh
+      </button>
+    </div>
+  </header>
+
+  <form class="bw-filters" (ngSubmit)="applyFilters()">
+    <input
+      type="search"
+      name="search"
+      placeholder="Search term or notes..."
+      [ngModel]="search()"
+      (ngModelChange)="search.set($event)"
+    />
+    <select
+      name="matchMode"
+      [ngModel]="matchModeFilter()"
+      (ngModelChange)="matchModeFilter.set($event); applyFilters()"
+    >
+      <option value="">All match modes</option>
+      <option value="EXACT_WORD">Exact Word</option>
+      <option value="PHRASE">Phrase</option>
+      <option value="SUBSTRING">Substring</option>
+    </select>
+    <select
+      name="active"
+      [ngModel]="activeFilter()"
+      (ngModelChange)="activeFilter.set($event); applyFilters()"
+    >
+      <option value="">All statuses</option>
+      <option value="1">Active</option>
+      <option value="0">Inactive</option>
+    </select>
+    <div class="filter-actions">
+      <button type="submit" class="bbg-btn-primary">Filter</button>
+      <button type="button" class="bbg-btn-secondary" (click)="resetFilters()">Reset</button>
+    </div>
+  </form>
+
+  @if (loading() && !items().length) {
+    <section class="state-panel" role="status">
+      <app-skeleton-loader variant="table-row" [count]="5" />
+    </section>
+  } @else if (error()) {
+    <section class="state-panel error" role="alert">
+      <strong>Unable to load blacklist</strong>
+      <p>{{ error() }}</p>
+      <button type="button" class="bbg-btn-secondary" (click)="load()">Try again</button>
+    </section>
+  } @else {
+    <app-workspace-records-module
+      heading="Blacklisted Words"
+      [cards]="recordCardModels()"
+      [totalItems]="total()"
+      [currentPage]="page()"
+      [pageCount]="totalPages()"
+      [pageSize]="pageSize()"
+      [loading]="loading()"
+      (pageChange)="goToPage($event)"
+      (pageSizeChange)="onPageSizeChange($event)"
+      (actionRequested)="handleRecordAction($event)"
+    />
+  }
+</main>
+
+<app-workspace-drawer
+  [open]="editorOpen()"
+  [title]="editingId() ? 'Edit Restricted Term' : 'Add Restricted Term'"
+  description="Configure matching mode and enforcement status for the global blacklist."
+  eyebrow="BLACKLIST"
+  width="standard"
+  (closed)="closeEditor()"
+>
+  <form class="bbg-drawer-form" (ngSubmit)="saveEntry()">
+    <label class="bbg-field">
+      <span class="bbg-field-label">Restricted Word or Phrase <span class="bbg-required">*</span></span>
+      <input
+        type="text"
+        name="term"
+        maxlength="200"
+        [ngModel]="formTerm()"
+        (ngModelChange)="formTerm.set($event)"
+        required
+      />
+    </label>
+    <label class="bbg-field">
+      <span class="bbg-field-label">Matching Mode <span class="bbg-required">*</span></span>
+      <select name="matchMode" [ngModel]="formMode()" (ngModelChange)="formMode.set($event)">
+        <option value="EXACT_WORD">Exact Word (word boundaries, avoids false positives)</option>
+        <option value="PHRASE">Phrase (multi-word sequence)</option>
+        <option value="SUBSTRING">Substring (matches anywhere inside words)</option>
+      </select>
+    </label>
+    <label class="bw-check">
+      <input
+        type="checkbox"
+        name="isActive"
+        [ngModel]="formActive()"
+        (ngModelChange)="formActive.set($event)"
+      />
+      <span>Active (immediately enforced on all submissions)</span>
+    </label>
+    <label class="bbg-field">
+      <span class="bbg-field-label">Internal Notes</span>
+      <textarea
+        name="notes"
+        rows="3"
+        maxlength="500"
+        [ngModel]="formNotes()"
+        (ngModelChange)="formNotes.set($event)"
+      ></textarea>
+    </label>
+    @if (formError()) {
+      <p class="bbg-drawer-alert error" role="alert">{{ formError() }}</p>
+    }
+    <footer class="bbg-drawer-footer">
+      <button type="button" class="bbg-btn-secondary" (click)="closeEditor()" [disabled]="saving()">
+        Cancel
+      </button>
+      <button type="submit" class="bbg-btn-primary" [disabled]="saving()">
+        {{ saving() ? 'Saving…' : 'Save' }}
+      </button>
+    </footer>
+  </form>
+</app-workspace-drawer>

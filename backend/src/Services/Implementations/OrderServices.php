@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Implementations;
 
 use App\Dao\OrderDao;
+use App\Services\Interfaces\INotificationServices;
 use App\Services\Interfaces\IOrderServices;
 use App\Services\Interfaces\IAuthServices;
 use Psr\Log\LoggerInterface;
@@ -18,6 +19,7 @@ final readonly class OrderServices implements IOrderServices
         private OrderDao $dao,
         private IAuthServices $auth,
         private LoggerInterface $logger,
+        private INotificationServices $notificationServices,
     ) {
     }
 
@@ -445,6 +447,22 @@ final readonly class OrderServices implements IOrderServices
             }
 
             $transaction->commit();
+            $customerUserId = isset($order['data']['user_id']) ? (int) $order['data']['user_id'] : 0;
+            if ($customerUserId > 0) {
+                $orderNum = (string) ($order['data']['order_number'] ?? ('#' . $orderId));
+                $this->notificationServices->dispatchEvent([
+                    'notification_type' => 'ORDER_STATUS',
+                    'title' => $newStatus === 'CONFIRMED' ? 'Order confirmed' : 'Order cancelled',
+                    'message' => 'Your order ' . $orderNum . ' status is now ' . $newStatus . '.',
+                    'tenant_id' => (int) $tenantId,
+                    'actor_user_id' => $userId,
+                    'exclude_user_id' => $userId,
+                    'reference_type' => 'ORDER',
+                    'reference_id' => (int) $orderId,
+                    'route' => '/orders',
+                    'user_ids' => [$customerUserId],
+                ]);
+            }
             $resArr['status'] = 'SUCCESS';
             $resArr['data'] = array(
                 'order_id' => (int) $orderId,

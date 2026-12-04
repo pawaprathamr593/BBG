@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
+import { NotificationService } from '../../core/notifications/notification.service';
 import {
   BusinessApplication,
   BusinessRegistrationApiService,
@@ -36,6 +37,7 @@ export class BusinessWorkspace implements OnInit {
   private readonly panApi = inject(PanComplianceApiService);
   private readonly workspace = inject(WorkspaceContextService);
   private readonly router = inject(Router);
+  private readonly notifications = inject(NotificationService);
 
   readonly loading = signal(true);
   readonly error = signal('');
@@ -308,7 +310,9 @@ export class BusinessWorkspace implements OnInit {
       await this.workspace.switchWorkspace(Number(business.tenant_id));
       await this.router.navigate(['/dashboard/subscriptions']);
     } catch (error) {
-      this.actionError.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.actionError.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.actionBusy.set(null);
     }
@@ -322,7 +326,9 @@ export class BusinessWorkspace implements OnInit {
       await this.workspace.switchWorkspace(Number(business.tenant_id));
       await this.router.navigate(['/dashboard/storefront']);
     } catch (error) {
-      this.actionError.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.actionError.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.actionBusy.set(null);
     }
@@ -336,7 +342,9 @@ export class BusinessWorkspace implements OnInit {
       await this.workspace.switchWorkspace(Number(business.tenant_id));
       await this.router.navigate(['/dashboard/members']);
     } catch (error) {
-      this.actionError.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.actionError.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.actionBusy.set(null);
     }
@@ -350,7 +358,9 @@ export class BusinessWorkspace implements OnInit {
       await this.workspace.switchWorkspace(Number(business.tenant_id));
       await this.router.navigate(['/dashboard/catalogue']);
     } catch (error) {
-      this.actionError.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.actionError.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.actionBusy.set(null);
     }
@@ -364,7 +374,9 @@ export class BusinessWorkspace implements OnInit {
       await this.workspace.switchWorkspace(Number(business.tenant_id));
       await this.router.navigate(['/dashboard/orders']);
     } catch (error) {
-      this.actionError.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.actionError.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.actionBusy.set(null);
     }
@@ -378,7 +390,9 @@ export class BusinessWorkspace implements OnInit {
       await this.workspace.switchWorkspace(Number(business.tenant_id));
       await this.router.navigate(['/dashboard/profile']);
     } catch (error) {
-      this.actionError.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.actionError.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.actionBusy.set(null);
     }
@@ -392,7 +406,9 @@ export class BusinessWorkspace implements OnInit {
       await this.workspace.switchWorkspace(Number(business.tenant_id));
       await this.router.navigate(['/dashboard']);
     } catch (error) {
-      this.actionError.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.actionError.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.actionBusy.set(null);
     }

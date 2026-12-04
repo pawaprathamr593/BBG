@@ -1,25 +1,28 @@
 <div class="bbg-drawer-form">
   <label class="bbg-field">
     <span class="bbg-field-label">Post title <span class="bbg-optional">(Optional)</span></span>
-    <input
-      type="text"
-      maxlength="180"
+    <app-blacklist-highlight-field
       [value]="title()"
-      (input)="titleInput.emit($event)"
+      [matches]="titleMatches()"
+      [maxlength]="180"
       placeholder="e.g. Festive Season Special Offer"
+      ariaLabel="Post title"
+      (valueChange)="onTitleChange($event)"
     />
   </label>
 
   <label class="bbg-field">
     <span class="bbg-field-label">Post content <span class="bbg-required">*</span></span>
-    <textarea
-      rows="5"
-      maxlength="10000"
+    <app-blacklist-highlight-field
+      [multiline]="true"
+      [rows]="5"
+      [maxlength]="10000"
       [value]="content()"
-      (input)="contentInput.emit($event)"
+      [matches]="contentMatches()"
       placeholder="Tell customers about your offer, launch, or announcement…"
-      required
-    ></textarea>
+      ariaLabel="Post content"
+      (valueChange)="onContentChange($event)"
+    />
   </label>
 
   <label class="bbg-field">
@@ -168,6 +171,8 @@
     }
   </div>
 
+  <app-blacklist-summary [items]="blacklistItems()" />
+
   @if (error()) {
     <p class="bbg-drawer-alert error" role="alert">{{ error() }}</p>
   }
@@ -188,7 +193,7 @@
         type="button"
         class="bbg-btn-primary"
         (click)="submit.emit()"
-        [disabled]="busy() || !content().trim()"
+        [disabled]="busy() || !content().trim() || blacklistItems().length > 0"
       >
         {{
           busy()

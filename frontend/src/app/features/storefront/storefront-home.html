@@ -1,63 +1,61 @@
 @if (context.detail(); as data) {
   <main class="home-page">
-    <section class="page-hero home-hero" aria-labelledby="storefront-title">
-      @if (data.business.cover_image_path) {
-        <img
-          class="home-cover"
-          [src]="data.business.cover_image_path"
-          [alt]="brandName + ' storefront cover'"
-          fetchpriority="high"
-        />
-      }
-      <div class="home-shade" aria-hidden="true"></div>
-      <div class="hero-inner">
-        <p class="eyebrow">
-          <span>OFFICIAL STOREFRONT</span><i></i>
-          {{ data.business.category_name || 'OUR BUSINESS' }}
-        </p>
-        <div class="store-identity">
-          @if (data.business.logo_path) {
-            <img class="store-logo" [src]="data.business.logo_path" [alt]="brandName + ' logo'" />
-          }
-          <div class="identity-copy">
-            <span class="identity-caption">WELCOME TO</span>
-            <h1 id="storefront-title">{{ brandName }}<b>.</b></h1>
-          </div>
+    <app-storefront-hero
+      eyebrow="OFFICIAL STOREFRONT"
+      [categoryLabel]="data.business.category_name || 'OUR BUSINESS'"
+      [title]="brandName"
+      [canEdit]="context.canEditStorefront()"
+      (editRequested)="openStorefrontEditor()"
+      [description]="
+        data.storefront.description ||
+        data.business.business_description ||
+        'Explore this business storefront and get in touch for products, services and more information.'
+      "
+      [coverImageUrl]="data.business.cover_image_path"
+      [coverAlt]="brandName + ' storefront cover'"
+    >
+      <div heroIdentity class="store-identity">
+        @if (data.business.logo_path) {
+          <img class="store-logo" [src]="data.business.logo_path" [alt]="brandName + ' logo'" />
+        }
+        <div class="identity-copy">
+          <span class="identity-caption">WELCOME TO</span>
         </div>
-        <p class="hero-description">
-          {{
-            data.storefront.description ||
-              data.business.business_description ||
-              'Explore this business storefront and get in touch for products, services and more information.'
-          }}
-        </p>
-        <div class="hero-actions">
-          @if (catalogueEnabled()) {
-            <a
-              class="primary-button"
-              [routerLink]="['/store', data.business.business_slug, 'products']"
-              >Explore catalogue <span aria-hidden="true">↗</span></a
-            >
-          }
+      </div>
+
+      <div heroActions class="hero-actions">
+        @if (catalogueEnabled()) {
+          <a
+            class="primary-button"
+            [routerLink]="['/store', data.business.business_slug, 'products']"
+            >Explore catalogue <span aria-hidden="true">↗</span></a
+          >
+        }
+        @if (promotionsEnabled()) {
           <a
             class="secondary-button"
-            [routerLink]="['/store', data.business.business_slug, 'contact']"
-            >Contact the store</a
+            [routerLink]="['/store', data.business.business_slug, 'promotions']"
+            >View promotions</a
           >
-          <button
-            class="share-button"
-            type="button"
-            (click)="shareStore()"
-            aria-label="Share this store"
-          >
-            ↗ <span>Share store</span>
-          </button>
-        </div>
-        @if (shareFeedback()) {
-          <p class="share-feedback" role="status">{{ shareFeedback() }}</p>
         }
+        <a
+          class="secondary-button"
+          [routerLink]="['/store', data.business.business_slug, 'about']"
+          >About &amp; Contact</a
+        >
+        <button
+          class="share-button"
+          type="button"
+          (click)="shareStore()"
+          aria-label="Share this store"
+        >
+          ↗ <span>Share store</span>
+        </button>
       </div>
-    </section>
+    </app-storefront-hero>
+    @if (shareFeedback()) {
+      <p class="share-feedback content-wrap" role="status">{{ shareFeedback() }}</p>
+    }
 
     <section class="store-meta-band" aria-label="Storefront information">
       <div class="hero-meta">
@@ -73,47 +71,47 @@
       </div>
     </section>
 
-    @if (
-      data.business.business_phone ||
-      isWhatsAppAvailable(data) ||
-      hasDirections(data) ||
-      data.business.business_email
-    ) {
+    @if (isWhatsAppAvailable(data) || hasDirections(data) || data.storefront.whatsapp_enabled) {
       <section class="quick-actions" aria-label="Quick store actions">
-        @if (data.business.business_phone) {
-          <a [href]="'tel:' + data.business.business_phone"
-            ><span class="quick-icon" aria-hidden="true">☎</span
-            ><span
-              ><strong>Call store</strong><small>{{ data.business.business_phone }}</small></span
-            ></a
-          >
+        @if (data.storefront.whatsapp_enabled) {
+          <button type="button" class="quick-action-btn" (click)="openSendEnquiry(data)">
+            <span class="quick-icon" aria-hidden="true">✉</span>
+            <span><strong>Send Enquiry</strong><small>Message the business</small></span>
+          </button>
         }
-        @if (isWhatsAppAvailable(data) && whatsappUrl(data); as waHref) {
-          <a [href]="waHref" target="_blank" rel="noopener noreferrer"
-            ><span class="quick-icon" aria-hidden="true">◉</span
-            ><span><strong>WhatsApp</strong><small>Chat with the business</small></span></a
-          >
+        @if (isWhatsAppAvailable(data)) {
+          <button type="button" class="quick-action-btn" (click)="openWhatsApp(data)">
+            <span class="quick-icon" aria-hidden="true">◉</span>
+            <span><strong>WhatsApp</strong><small>Chat with the business</small></span>
+          </button>
         }
         @if (hasDirections(data)) {
-          <a [href]="directionsUrl(data)" target="_blank" rel="noopener noreferrer"
-            ><span class="quick-icon" aria-hidden="true">⌖</span
-            ><span
-              ><strong>Directions</strong
-              ><small>{{
-                data.business.city || data.business.state || 'Find the store'
-              }}</small></span
-            ></a
-          >
+          <button type="button" class="quick-action-btn" (click)="openDirections(data)">
+            <span class="quick-icon" aria-hidden="true">⌖</span>
+            <span>
+              <strong>Directions</strong>
+              <small>{{ data.business.city || data.business.state || 'Find the store' }}</small>
+            </span>
+          </button>
         }
-        @if (data.business.business_email) {
-          <a [href]="'mailto:' + data.business.business_email"
-            ><span class="quick-icon" aria-hidden="true">✉</span
-            ><span
-              ><strong>Email store</strong><small>{{ data.business.business_email }}</small></span
-            ></a
-          >
+        @if (!context.canEditStorefront()) {
+          <button type="button" class="quick-action-btn" (click)="reportBusiness(data)">
+            <span class="quick-icon" aria-hidden="true">⚑</span>
+            <span>
+              <strong>Report Business</strong>
+              <small>Flag an issue</small>
+            </span>
+          </button>
         }
       </section>
+    }
+
+    @if (enquiryModalOpen()) {
+      <app-send-enquiry-modal
+        [businessSlug]="data.business.business_slug"
+        [businessName]="data.storefront.title || data.business.business_name"
+        (closed)="enquiryModalOpen.set(false)"
+      />
     }
 
     @if (promotionsEnabled() && visiblePromotions().length) {
@@ -126,6 +124,8 @@
           <app-promotion-card
             [promotion]="promotion"
             label="STORE OFFER"
+            [canEdit]="context.canEditPromotions()"
+            (editRequested)="openPromotionEditor($event)"
             (selected)="openPromotionBusiness($event)"
           />
         }
@@ -217,9 +217,11 @@
                   [showPrice]="data.storefront.show_prices"
                   [currency]="data.storefront.currency || ''"
                   [showStoreDetails]="false"
+                  [canEdit]="context.canEditProducts()"
                   [actionLabel]="
                     product.offering_type === 'SERVICE' ? 'Contact Store' : 'View Details'
                   "
+                  (editRequested)="openProductEditor($event)"
                   (selected)="openProduct($event, data.business.business_slug)"
                   (businessSelected)="openBusiness($event)"
                 />
@@ -262,15 +264,53 @@
       </section>
     }
 
+    <app-storefront-business-reviews
+      [businessSlug]="data.business.business_slug"
+      [businessName]="brandName"
+    />
+
     <section class="store-contact">
       <div>
         <p class="eyebrow">NEED A HAND?</p>
         <h2>Looking for something in particular?</h2>
         <p>Get in touch with {{ brandName }} for product details, availability or pricing.</p>
       </div>
-      <a [routerLink]="['/store', data.business.business_slug, 'contact']"
-        >Contact the store <span aria-hidden="true">↗</span></a
+      <a [routerLink]="['/store', data.business.business_slug, 'about']"
+        >About &amp; Contact <span aria-hidden="true">↗</span></a
       >
     </section>
+
+    @if (context.canEditProducts() && context.tenantId(); as tenantId) {
+      <app-product-editor-drawer
+        [open]="productEditorOpen()"
+        [tenantId]="tenantId"
+        [productId]="editingProductId()"
+        [canUpdate]="context.canEditProducts()"
+        (closed)="closeProductEditor()"
+        (saved)="onProductSaved()"
+      />
+    }
+
+    @if (context.canEditPromotions() && context.tenantId(); as tenantId) {
+      <app-promotion-editor-drawer
+        [open]="promotionEditorOpen()"
+        [tenantId]="tenantId"
+        [promotionId]="editingPromotionId()"
+        [canUpdate]="context.canEditPromotions()"
+        (closed)="closePromotionEditor()"
+        (saved)="onPromotionSaved()"
+      />
+    }
+
+    @if (context.canEditStorefront() && context.tenantId(); as tenantId) {
+      <app-storefront-module
+        #storefrontEditor
+        [drawerOnly]="true"
+        [tenantId]="tenantId"
+        [storefront]="storefrontModuleRecord(data)"
+        [canEdit]="context.canEditStorefront()"
+        (refreshRequested)="onStorefrontSaved()"
+      />
+    }
   </main>
 }

@@ -1,0 +1,117 @@
+@if (modal.target(); as target) {
+  <div class="report-backdrop" (click)="close()" aria-hidden="true"></div>
+  <div
+    class="report-dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="content-report-dialog-title"
+  >
+    <header class="report-dialog-header">
+      <div>
+        <span class="report-eyebrow">Content Moderation</span>
+        <h2 id="content-report-dialog-title">Report {{ contentTypeLabel(target.contentType) }}</h2>
+      </div>
+      <button
+        type="button"
+        class="report-close-btn"
+        aria-label="Close report dialog"
+        [disabled]="submitting()"
+        (click)="close()"
+      >
+        ✕
+      </button>
+    </header>
+
+    <form class="report-dialog-body" (ngSubmit)="submit()" novalidate>
+      <section class="reported-preview-card" aria-label="Reported content summary">
+        <div class="preview-meta">
+          <span class="content-type-pill">{{ contentTypeLabel(target.contentType) }}</span>
+          @if (target.businessName) {
+            <span class="preview-business">{{ target.businessName }}</span>
+          }
+        </div>
+        <strong class="preview-title">{{ target.contentTitle }}</strong>
+        @if (target.preview) {
+          <p class="preview-excerpt">{{ target.preview }}</p>
+        }
+      </section>
+
+      <label class="report-field">
+        <span class="field-label">Reason <span class="req">*</span></span>
+        <select
+          name="report_reason"
+          [ngModel]="selectedReason()"
+          (ngModelChange)="selectedReason.set($event)"
+          [disabled]="submitting()"
+          required
+        >
+          @for (reason of reasons; track reason.code) {
+            <option [value]="reason.code">{{ reason.label }}</option>
+          }
+        </select>
+      </label>
+
+      <label class="report-field">
+        <span class="field-label">Report Title <span class="req">*</span></span>
+        <input
+          type="text"
+          name="report_title"
+          maxlength="200"
+          placeholder="Brief summary of the issue (e.g., Misleading pricing)"
+          [ngModel]="reportTitle()"
+          (ngModelChange)="reportTitle.set($event)"
+          [disabled]="submitting()"
+          required
+        />
+        <span class="field-meta">
+          @if (titleError()) {
+            <span class="field-error" role="alert">{{ titleError() }}</span>
+          } @else {
+            <span>Minimum 5 characters</span>
+          }
+          <span>{{ reportTitle().trim().length }}/200</span>
+        </span>
+      </label>
+
+      <label class="report-field">
+        <span class="field-label">Report Description <span class="req">*</span></span>
+        <textarea
+          name="report_description"
+          rows="4"
+          maxlength="1000"
+          placeholder="Explain why you are reporting this content so moderators can review it accurately."
+          [ngModel]="reportDescription()"
+          (ngModelChange)="reportDescription.set($event)"
+          [disabled]="submitting()"
+          required
+        ></textarea>
+        <span class="field-meta">
+          @if (descriptionError()) {
+            <span class="field-error" role="alert">{{ descriptionError() }}</span>
+          } @else {
+            <span>Minimum 10 characters</span>
+          }
+          <span>{{ reportDescription().trim().length }}/1000</span>
+        </span>
+      </label>
+
+      @if (formError()) {
+        <p class="report-form-error" role="alert">{{ formError() }}</p>
+      }
+
+      <footer class="report-dialog-footer">
+        <button
+          type="button"
+          class="bbg-btn-secondary"
+          [disabled]="submitting()"
+          (click)="close()"
+        >
+          Cancel
+        </button>
+        <button type="submit" class="bbg-btn-primary" [disabled]="submitting()">
+          {{ submitting() ? 'Submitting…' : 'Submit Report' }}
+        </button>
+      </footer>
+    </form>
+  </div>
+}

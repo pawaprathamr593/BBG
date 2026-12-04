@@ -43,6 +43,7 @@ final class ProductReviewController
         $getActions = [
             '/api/v1/marketplace/products/reviews/list' => 'listProductReviews',
             '/api/v1/marketplace/products/reviews/summary' => 'getProductRatingSummary',
+            '/api/v1/marketplace/businesses/reviews/list' => 'listBusinessReviews',
         ];
 
         $manageActions = [

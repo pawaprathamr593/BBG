@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
+import { NotificationService } from '../../core/notifications/notification.service';
 import { WorkspaceContextService } from '../../core/workspace/workspace-context.service';
 import { TenantManagementApiService } from '../../core/tenant/tenant-management-api.service';
 
@@ -144,6 +145,7 @@ export class TeamInvitationAcceptance implements OnInit {
   private readonly router = inject(Router);
   private readonly tenantApi = inject(TenantManagementApiService);
   private readonly auth = inject(AuthService);
+  private readonly notifications = inject(NotificationService);
   private readonly workspace = inject(WorkspaceContextService);
 
   readonly busy = signal(false);
@@ -175,9 +177,12 @@ export class TeamInvitationAcceptance implements OnInit {
       const tenantId = await this.tenantApi.acceptInvitation(this.token);
       await this.workspace.initialize();
       await this.workspace.switchWorkspace(tenantId);
+      this.notifications.success('Invitation accepted. Welcome to the workspace.');
       await this.router.navigate(['/dashboard']);
     } catch (error) {
-      this.error.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.error.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.busy.set(false);
     }

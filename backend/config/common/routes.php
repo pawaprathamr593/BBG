@@ -17,14 +17,18 @@ use App\Modules\Api\V1\Controllers\EngagementController;
 use App\Modules\Api\V1\Controllers\ProductReviewController;
 use App\Modules\Api\V1\Controllers\SubscriptionController;
 use App\Modules\Api\V1\Controllers\AdminController;
+use App\Modules\Api\V1\Controllers\BlacklistController;
 use App\Modules\Api\V1\Controllers\PaymentController;
 use App\Modules\Api\V1\Controllers\DashboardController;
+use App\Modules\Api\V1\Controllers\ModerationController;
+use App\Modules\Api\V1\Controllers\NotificationController;
 use Yiisoft\Router\Route;
 
 /** @var array $params */
 
 return [
     Route::get('/')->action(Api\IndexAction::class)->name('app/index'),
+    Route::get('/sitemap.xml')->action([MarketplaceController::class, 'actionSitemap'])->name('sitemap'),
 
     Route::post('/api/v1/auth/register')->action([AuthController::class, 'actionManageAuth'])->name('api/v1/auth/register'),
     Route::post('/api/v1/auth/login')->action([AuthController::class, 'actionManageAuth'])->name('api/v1/auth/login'),
@@ -70,6 +74,7 @@ return [
     Route::post('/api/v1/marketplace/categories/list')->action([MarketplaceController::class, 'actionGetMarketplace'])->name('api/v1/marketplace/categories/list'),
     Route::post('/api/v1/marketplace/promotions/list')->action([MarketplaceController::class, 'actionGetMarketplace'])->name('api/v1/marketplace/promotions/list'),
     Route::post('/api/v1/marketplace/promotions/detail')->action([MarketplaceController::class, 'actionGetMarketplace'])->name('api/v1/marketplace/promotions/detail'),
+    Route::post('/api/v1/marketplace/content/list')->action([MarketplaceController::class, 'actionGetMarketplace'])->name('api/v1/marketplace/content/list'),
 
     Route::post('/api/v1/tenants/mine/list')->action([TenantController::class, 'actionGetTenant'])->name('api/v1/tenants/mine/list'),
     Route::post('/api/v1/tenants/mine/detail')->action([TenantController::class, 'actionGetTenant'])->name('api/v1/tenants/mine/detail'),
@@ -131,10 +136,15 @@ return [
     Route::post('/api/v1/enquiries/create')->action([EnquiryController::class, 'actionManageEnquiry'])->name('api/v1/enquiries/create'),
     Route::post('/api/v1/enquiries/mine/list')->action([EnquiryController::class, 'actionGetEnquiry'])->name('api/v1/enquiries/mine/list'),
     Route::post('/api/v1/enquiries/mine/detail')->action([EnquiryController::class, 'actionGetEnquiry'])->name('api/v1/enquiries/mine/detail'),
+    Route::post('/api/v1/enquiries/mine/reply')->action([EnquiryController::class, 'actionManageEnquiry'])->name('api/v1/enquiries/mine/reply'),
+    Route::post('/api/v1/enquiries/read')->action([EnquiryController::class, 'actionManageEnquiry'])->name('api/v1/enquiries/read'),
+    Route::post('/api/v1/enquiries/updates')->action([EnquiryController::class, 'actionGetEnquiry'])->name('api/v1/enquiries/updates'),
+    Route::get('/api/v1/enquiries/stream')->action([EnquiryController::class, 'actionStream'])->name('api/v1/enquiries/stream'),
     Route::post('/api/v1/enquiries/tenant/list')->action([EnquiryController::class, 'actionGetEnquiry'])->name('api/v1/enquiries/tenant/list'),
     Route::post('/api/v1/enquiries/tenant/detail')->action([EnquiryController::class, 'actionGetEnquiry'])->name('api/v1/enquiries/tenant/detail'),
     Route::post('/api/v1/enquiries/tenant/respond')->action([EnquiryController::class, 'actionManageEnquiry'])->name('api/v1/enquiries/tenant/respond'),
     Route::post('/api/v1/enquiries/tenant/close')->action([EnquiryController::class, 'actionManageEnquiry'])->name('api/v1/enquiries/tenant/close'),
+    Route::post('/api/v1/enquiries/tenant/reopen')->action([EnquiryController::class, 'actionManageEnquiry'])->name('api/v1/enquiries/tenant/reopen'),
 
     Route::post('/api/v1/promotions/mine/list')->action([PromotionController::class, 'actionGetPromotion'])->name('api/v1/promotions/mine/list'),
     Route::post('/api/v1/promotions/mine/detail')->action([PromotionController::class, 'actionGetPromotion'])->name('api/v1/promotions/mine/detail'),
@@ -158,9 +168,12 @@ return [
     Route::post('/api/v1/engagement/summary')->action([EngagementController::class, 'actionGetEngagement'])->name('api/v1/engagement/summary'),
     Route::post('/api/v1/engagement/reports/create')->action([EngagementController::class, 'actionManageEngagement'])->name('api/v1/engagement/reports/create'),
     Route::post('/api/v1/engagement/views/record')->action([EngagementController::class, 'actionManageEngagement'])->name('api/v1/engagement/views/record'),
+    Route::post('/api/v1/engagement/whatsapp/initiate')->action([EngagementController::class, 'actionManageEngagement'])->name('api/v1/engagement/whatsapp/initiate'),
+    Route::post('/api/v1/engagement/directions/resolve')->action([EngagementController::class, 'actionManageEngagement'])->name('api/v1/engagement/directions/resolve'),
 
     Route::post('/api/v1/marketplace/products/reviews/list')->action([ProductReviewController::class, 'actionGetReviews'])->name('api/v1/marketplace/products/reviews/list'),
     Route::post('/api/v1/marketplace/products/reviews/summary')->action([ProductReviewController::class, 'actionGetReviews'])->name('api/v1/marketplace/products/reviews/summary'),
+    Route::post('/api/v1/marketplace/businesses/reviews/list')->action([ProductReviewController::class, 'actionGetReviews'])->name('api/v1/marketplace/businesses/reviews/list'),
     Route::post('/api/v1/marketplace/products/reviews/create')->action([ProductReviewController::class, 'actionManageReviews'])->name('api/v1/marketplace/products/reviews/create'),
     Route::post('/api/v1/marketplace/products/reviews/update')->action([ProductReviewController::class, 'actionManageReviews'])->name('api/v1/marketplace/products/reviews/update'),
     Route::post('/api/v1/marketplace/products/reviews/delete')->action([ProductReviewController::class, 'actionManageReviews'])->name('api/v1/marketplace/products/reviews/delete'),
@@ -223,11 +236,15 @@ return [
     Route::post('/api/v1/admin/categories/delete')->action([AdminController::class, 'actionManageAdmin'])->name('api/v1/admin/categories/delete'),
     Route::post('/api/v1/admin/analytics/summary')->action([AdminController::class, 'actionGetAdmin'])->name('api/v1/admin/analytics/summary'),
     Route::post('/api/v1/admin/analytics/trends')->action([AdminController::class, 'actionGetAdmin'])->name('api/v1/admin/analytics/trends'),
+    Route::post('/api/v1/admin/analytics/dashboard')->action([AdminController::class, 'actionGetAdmin'])->name('api/v1/admin/analytics/dashboard'),
+    Route::post('/api/v1/admin/analytics/export')->action([AdminController::class, 'actionGetAdmin'])->name('api/v1/admin/analytics/export'),
     Route::post('/api/v1/admin/moderation/queue')->action([AdminController::class, 'actionGetAdmin'])->name('api/v1/admin/moderation/queue'),
     Route::post('/api/v1/admin/moderation/history')->action([AdminController::class, 'actionGetAdmin'])->name('api/v1/admin/moderation/history'),
     Route::post('/api/v1/admin/moderation/action')->action([AdminController::class, 'actionManageAdmin'])->name('api/v1/admin/moderation/action'),
     Route::post('/api/v1/admin/health/summary')->action([AdminController::class, 'actionGetAdmin'])->name('api/v1/admin/health/summary'),
     Route::post('/api/v1/admin/plans/list')->action([AdminController::class, 'actionGetAdmin'])->name('api/v1/admin/plans/list'),
+    Route::post('/api/v1/admin/platform-content/list')->action([AdminController::class, 'actionGetAdmin'])->name('api/v1/admin/platform-content/list'),
+    Route::post('/api/v1/admin/platform-content/save')->action([AdminController::class, 'actionManageAdmin'])->name('api/v1/admin/platform-content/save'),
     Route::post('/api/v1/admin/plans/create')->action([AdminController::class, 'actionManageAdmin'])->name('api/v1/admin/plans/create'),
     Route::post('/api/v1/admin/plans/update')->action([AdminController::class, 'actionManageAdmin'])->name('api/v1/admin/plans/update'),
 
@@ -238,4 +255,32 @@ return [
 
     Route::post('/api/v1/dashboard/consumer/summary')->action([DashboardController::class, 'actionGetDashboard'])->name('api/v1/dashboard/consumer/summary'),
     Route::post('/api/v1/dashboard/entrepreneur/summary')->action([DashboardController::class, 'actionGetDashboard'])->name('api/v1/dashboard/entrepreneur/summary'),
+    Route::post('/api/v1/dashboard/business/analytics')->action([DashboardController::class, 'actionGetDashboard'])->name('api/v1/dashboard/business/analytics'),
+    Route::post('/api/v1/dashboard/business/analytics/export')->action([DashboardController::class, 'actionGetDashboard'])->name('api/v1/dashboard/business/analytics/export'),
+
+    Route::post('/api/v1/notifications/vapid-public-key')->action([NotificationController::class, 'actionGetNotifications'])->name('api/v1/notifications/vapid-public-key'),
+    Route::post('/api/v1/notifications/devices/list')->action([NotificationController::class, 'actionGetNotifications'])->name('api/v1/notifications/devices/list'),
+    Route::post('/api/v1/notifications/devices/register')->action([NotificationController::class, 'actionManageNotifications'])->name('api/v1/notifications/devices/register'),
+    Route::post('/api/v1/notifications/devices/revoke')->action([NotificationController::class, 'actionManageNotifications'])->name('api/v1/notifications/devices/revoke'),
+    Route::post('/api/v1/notifications/preferences/list')->action([NotificationController::class, 'actionGetNotifications'])->name('api/v1/notifications/preferences/list'),
+    Route::post('/api/v1/notifications/preferences/save')->action([NotificationController::class, 'actionManageNotifications'])->name('api/v1/notifications/preferences/save'),
+    Route::post('/api/v1/notifications/list')->action([NotificationController::class, 'actionGetNotifications'])->name('api/v1/notifications/list'),
+    Route::post('/api/v1/notifications/read')->action([NotificationController::class, 'actionManageNotifications'])->name('api/v1/notifications/read'),
+    Route::post('/api/v1/notifications/read-all')->action([NotificationController::class, 'actionManageNotifications'])->name('api/v1/notifications/read-all'),
+
+    Route::post('/api/v1/moderation/reasons')->action([ModerationController::class, 'actionGetModeration'])->name('api/v1/moderation/reasons'),
+    Route::post('/api/v1/moderation/reports/create')->action([ModerationController::class, 'actionManageModeration'])->name('api/v1/moderation/reports/create'),
+    Route::post('/api/v1/moderation/owner/reports/list')->action([ModerationController::class, 'actionGetModeration'])->name('api/v1/moderation/owner/reports/list'),
+    Route::post('/api/v1/moderation/owner/reports/detail')->action([ModerationController::class, 'actionGetModeration'])->name('api/v1/moderation/owner/reports/detail'),
+    Route::post('/api/v1/moderation/owner/reports/action')->action([ModerationController::class, 'actionManageModeration'])->name('api/v1/moderation/owner/reports/action'),
+    Route::post('/api/v1/moderation/admin/reports/list')->action([ModerationController::class, 'actionGetModeration'])->name('api/v1/moderation/admin/reports/list'),
+    Route::post('/api/v1/moderation/admin/reports/detail')->action([ModerationController::class, 'actionGetModeration'])->name('api/v1/moderation/admin/reports/detail'),
+    Route::post('/api/v1/moderation/admin/reports/action')->action([ModerationController::class, 'actionManageModeration'])->name('api/v1/moderation/admin/reports/action'),
+
+    Route::post('/api/v1/blacklist/validate')->action([BlacklistController::class, 'actionManageBlacklist'])->name('api/v1/blacklist/validate'),
+    Route::post('/api/v1/blacklist/admin/list')->action([BlacklistController::class, 'actionGetBlacklist'])->name('api/v1/blacklist/admin/list'),
+    Route::post('/api/v1/blacklist/admin/create')->action([BlacklistController::class, 'actionManageBlacklist'])->name('api/v1/blacklist/admin/create'),
+    Route::post('/api/v1/blacklist/admin/update')->action([BlacklistController::class, 'actionManageBlacklist'])->name('api/v1/blacklist/admin/update'),
+    Route::post('/api/v1/blacklist/admin/toggle')->action([BlacklistController::class, 'actionManageBlacklist'])->name('api/v1/blacklist/admin/toggle'),
+    Route::post('/api/v1/blacklist/admin/delete')->action([BlacklistController::class, 'actionManageBlacklist'])->name('api/v1/blacklist/admin/delete'),
 ];

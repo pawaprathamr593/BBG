@@ -1,0 +1,252 @@
+<div class="inbox-shell" [class.has-selection]="selectedId() !== null">
+  <!-- LEFT PANEL: ENQUIRY LIST -->
+  <aside class="inbox-list-panel" aria-label="Enquiry conversations">
+    <div class="inbox-list-header">
+      <div class="search-box">
+        <input
+          type="search"
+          [ngModel]="searchQuery()"
+          (ngModelChange)="onSearchChange($event)"
+          [placeholder]="isTenantMode() ? 'Search customer, subject, ref...' : 'Search business, subject, ref...'"
+          aria-label="Search enquiries"
+        />
+      </div>
+      <div class="filter-pills" role="tablist" aria-label="Filter enquiries by status">
+        @for (f of filterOptions; track f.key) {
+          <button
+            type="button"
+            role="tab"
+            class="filter-pill"
+            [class.is-active]="statusFilter() === f.key"
+            [attr.aria-selected]="statusFilter() === f.key"
+            (click)="setFilter(f.key)"
+          >
+            {{ f.label }}
+          </button>
+        }
+      </div>
+    </div>
+
+    <div class="inbox-list-scroll">
+      @if (listLoading()) {
+        <div class="inbox-skeletons" aria-label="Loading enquiries">
+          @for (s of [1, 2, 3, 4]; track s) {
+            <div class="skeleton-row"></div>
+          }
+        </div>
+      } @else if (listError()) {
+        <div class="inbox-state error" role="alert">
+          <p>{{ listError() }}</p>
+          <button type="button" class="btn-retry" (click)="loadEnquiries(true)">Retry</button>
+        </div>
+      } @else if (!enquiries().length) {
+        <div class="inbox-state empty">
+          <strong>No enquiries found</strong>
+          <p>
+            {{
+              isTenantMode()
+                ? 'Customer enquiries will appear here in real time.'
+                : 'Enquiries you send to businesses will appear here.'
+            }}
+          </p>
+        </div>
+      } @else {
+        @for (item of enquiries(); track item.id) {
+          <button
+            type="button"
+            class="inbox-item"
+            [class.is-selected]="selectedId() === item.id"
+            [class.is-unread]="(item.unread_count ?? 0) > 0"
+            (click)="selectEnquiry(item.id)"
+          >
+            <div class="item-avatar" aria-hidden="true">
+              {{ initialsFor(isTenantMode() ? item.customer_name : item.business_name) }}
+            </div>
+            <div class="item-body">
+              <div class="item-top-row">
+                <strong class="item-title">
+                  {{
+                    (isTenantMode() ? item.customer_name : item.business_name) ||
+                      item.enquiry_number
+                  }}
+                </strong>
+                <span class="item-time">{{ formatTime(item.last_message_on || item.created_on) }}</span>
+              </div>
+              <div class="item-subject">
+                {{ item.product_name || item.subject || item.enquiry_number }}
+              </div>
+              <div class="item-bottom-row">
+                <span class="item-preview">{{ item.last_message || 'No messages yet' }}</span>
+                <div class="item-badges">
+                  @if ((item.unread_count ?? 0) > 0) {
+                    <span class="unread-badge">{{ item.unread_count }}</span>
+                  }
+                  <span class="status-chip status-{{ item.enquiry_status.toLowerCase() }}">
+                    {{ statusLabel(item.enquiry_status) }}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </button>
+        }
+
+        @if (hasMoreList()) {
+          <button type="button" class="load-more-btn" (click)="loadMoreList()">
+            Load more enquiries
+          </button>
+        }
+      }
+    </div>
+  </aside>
+
+  <!-- RIGHT PANEL: REAL-TIME CHAT CONVERSATION -->
+  <section class="inbox-chat-panel" aria-label="Enquiry conversation">
+    @if (!selectedId()) {
+      <div class="chat-placeholder">
+        <h3>Select a conversation</h3>
+        <p>Choose an enquiry from the list to view messages and reply in real time.</p>
+      </div>
+    } @else if (detailLoading()) {
+      <div class="chat-placeholder" role="status">Loading conversation…</div>
+    } @else if (detailError()) {
+      <div class="chat-placeholder error" role="alert">
+        <p>{{ detailError() }}</p>
+        <button type="button" class="btn-retry" (click)="selectEnquiry(selectedId()!)">Retry</button>
+      </div>
+    } @else if (selectedEnquiry(); as enquiry) {
+      <header class="chat-header">
+        <button
+          type="button"
+          class="mobile-back-btn"
+          aria-label="Back to enquiries"
+          (click)="clearSelection()"
+        >
+          ←
+        </button>
+        <div class="chat-avatar" aria-hidden="true">
+          {{ initialsFor(isTenantMode() ? enquiry.customer_name : enquiry.business_name) }}
+        </div>
+        <div class="chat-header-info">
+          <div class="chat-title-row">
+            <h3>
+              {{
+                (isTenantMode() ? enquiry.customer_name : enquiry.business_name) ||
+                  enquiry.enquiry_number
+              }}
+            </h3>
+            <span class="status-chip status-{{ enquiry.enquiry_status.toLowerCase() }}">
+              {{ statusLabel(enquiry.enquiry_status) }}
+            </span>
+            <span
+              class="conn-pill"
+              [class.is-live]="connectionState() === 'live'"
+              [title]="connectionState() === 'live' ? 'Real-time updates active' : 'Reconnecting'"
+            >
+              {{ connectionState() === 'live' ? '● Live' : '○ Syncing' }}
+            </span>
+          </div>
+          <div class="chat-meta-row">
+            <span>{{ enquiry.enquiry_number }}</span>
+            @if (enquiry.product_name) {
+              <span>• Product: {{ enquiry.product_name }}</span>
+            }
+          </div>
+        </div>
+        @if (isTenantMode() && canClose()) {
+          <div class="chat-header-actions">
+            <button
+              type="button"
+              class="btn-status-toggle"
+              [disabled]="statusUpdating()"
+              (click)="closeOrReopenEnquiry()"
+            >
+              {{ enquiry.enquiry_status === 'CLOSED' ? 'Reopen' : 'Close' }}
+            </button>
+          </div>
+        }
+      </header>
+
+      <div class="chat-messages" #messageScroll>
+        @if (hasOlderMessages()) {
+          <button
+            type="button"
+            class="load-older-btn"
+            [disabled]="loadingOlder()"
+            (click)="loadOlderMessages()"
+          >
+            {{ loadingOlder() ? 'Loading...' : 'Load older messages' }}
+          </button>
+        }
+
+        @for (group of groupedMessages(); track group.dateLabel) {
+          <div class="date-separator">
+            <span>{{ group.dateLabel }}</span>
+          </div>
+          @for (msg of group.items; track msg.id) {
+            <div
+              class="message-row"
+              [class.is-outgoing]="isOutgoing(msg)"
+              [class.is-incoming]="!isOutgoing(msg)"
+            >
+              <div class="message-bubble">
+                <div class="message-sender">
+                  {{
+                    isOutgoing(msg)
+                      ? 'You'
+                      : msg.sender_name || (msg.sender_type === 'TENANT' ? 'Business' : 'Customer')
+                  }}
+                </div>
+                <div class="message-text">{{ msg.message }}</div>
+                <div class="message-meta">
+                  <span>{{ formatTime(msg.sent_on) }}</span>
+                  @if (isOutgoing(msg)) {
+                    <span class="msg-receipt">
+                      @if (msg.localStatus === 'SENDING') {
+                        Sending…
+                      } @else if (msg.localStatus === 'FAILED') {
+                        Failed
+                      } @else if (isMessageReadByOther(msg)) {
+                        ✓✓ Read
+                      } @else {
+                        ✓ Sent
+                      }
+                    </span>
+                  }
+                </div>
+              </div>
+            </div>
+          }
+        }
+      </div>
+
+      @if (enquiry.enquiry_status === 'CLOSED') {
+        <div class="chat-closed-banner">
+          This enquiry is closed.
+          @if (isTenantMode() && canClose()) {
+            Reopen it to continue messaging.
+          }
+        </div>
+      } @else if (canReply()) {
+        <form class="chat-composer" (ngSubmit)="sendMessage()">
+          <textarea
+            rows="2"
+            maxlength="5000"
+            [ngModel]="draftMessage()"
+            (ngModelChange)="draftMessage.set($event)"
+            (keydown)="onComposerKeydown($event)"
+            name="draftMessage"
+            aria-label="Write a message"
+            placeholder="Type a message… (Enter to send, Shift+Enter for new line)"
+          ></textarea>
+          <button
+            type="submit"
+            class="btn-send"
+            [disabled]="sending() || !draftMessage().trim()"
+          >
+            {{ sending() ? 'Sending…' : 'Send' }}
+          </button>
+        </form>
+      }
+    }
+  </section>
+</div>

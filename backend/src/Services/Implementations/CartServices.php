@@ -4,11 +4,12 @@ namespace App\Services\Implementations;
 use App\Dao\CartDao;
 use App\Services\Interfaces\ICartServices;
 use App\Services\Interfaces\IAuthServices;
+use App\Services\Interfaces\INotificationServices;
 use Psr\Log\LoggerInterface;
 use Throwable;
 use Yiisoft\Db\Connection\ConnectionInterface;
 final readonly class CartServices implements ICartServices {
-    public function __construct(private ConnectionInterface $db,private CartDao $dao,private IAuthServices $auth,private LoggerInterface $logger) {}
+    public function __construct(private ConnectionInterface $db,private CartDao $dao,private IAuthServices $auth,private LoggerInterface $logger,private INotificationServices $notificationServices) {}
     public function getCart(array $param): array {
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
         if(($bad=$this->envelope($param,'getCart'))!==null)return $bad;
@@ -42,7 +43,21 @@ final readonly class CartServices implements ICartServices {
                 if((int)($store['data']['whatsapp_enabled']??0)!==1){$tx->rollBack();return $this->fail('WhatsApp ordering is not enabled for this storefront.');}
                 $result=$this->createWhatsAppOrder($d,$principal['data'],$user,$tenant,$cartId,$store['data']);
                 if($result['status']!=='SUCCESS'){$tx->rollBack();return $result;}
-                $tx->commit();return $result;
+                $tx->commit();
+                $this->notificationServices->dispatchEvent([
+                    'notification_type' => 'ORDER_CREATED',
+                    'title' => 'New WhatsApp order request',
+                    'message' => 'Order ' . (string) ($result['data']['order_number'] ?? '') . ' was requested via WhatsApp.',
+                    'tenant_id' => $tenant,
+                    'actor_user_id' => $user,
+                    'exclude_user_id' => $user,
+                    'reference_type' => 'ORDER',
+                    'reference_id' => (int) ($result['data']['order_id'] ?? 0),
+                    'route' => '/dashboard/orders',
+                    'tenant_permission' => 'order.view',
+                    'tenant_owners' => true,
+                ]);
+                return $result;
             }
             if($action==='checkout'){
                 $shipping=$d['shipping_address']??null;
@@ -102,6 +117,19 @@ final readonly class CartServices implements ICartServices {
                 $converted=$this->dao->convertCart($this->db,$user,$cartId);
                 if($converted['status']!=='SUCCESS'){$tx->rollBack();return $converted;}
                 $tx->commit();
+                $this->notificationServices->dispatchEvent([
+                    'notification_type' => 'ORDER_CREATED',
+                    'title' => 'New online order placed',
+                    'message' => 'Order ' . $orderNumber . ' was placed.',
+                    'tenant_id' => $tenant,
+                    'actor_user_id' => $user,
+                    'exclude_user_id' => $user,
+                    'reference_type' => 'ORDER',
+                    'reference_id' => $orderId,
+                    'route' => '/dashboard/orders',
+                    'tenant_permission' => 'order.view',
+                    'tenant_owners' => true,
+                ]);
                 return $this->ok(['order_id'=>$orderId,'order_number'=>$orderNumber,'order_status'=>'PLACED','payment_status'=>'UNPAID','subtotal'=>number_format($subtotal,2,'.',''),'tax_amount'=>number_format($taxTotal,2,'.',''),'grand_total'=>number_format($grand,2,'.','')]);
             }
             if($action==='addItem'){

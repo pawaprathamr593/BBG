@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import { API_BASE_URL } from '../config/api-base-url';
 import { ApiResponse } from '../auth/auth.models';
 import {
+  BusinessReviewsListResponse,
   CreateProductReviewDto,
   ProductRatingSummary,
   ProductReviewsListResponse,
@@ -46,6 +47,27 @@ export class ProductReviewApiService {
         productReviewParam: {
           actionType: 'getProductRatingSummary',
           actionData: { product_id: productId },
+        },
+      },
+      { withCredentials: true },
+    );
+  }
+
+  getBusinessReviews(
+    businessSlug: string,
+    page: number = 1,
+    pageSize: number = 6,
+  ): Observable<ApiResponse<BusinessReviewsListResponse>> {
+    return this.http.post<ApiResponse<BusinessReviewsListResponse>>(
+      `${this.apiBaseUrl}/api/v1/marketplace/businesses/reviews/list`,
+      {
+        productReviewParam: {
+          actionType: 'listBusinessReviews',
+          actionData: {
+            business_slug: businessSlug,
+            page,
+            page_size: pageSize,
+          },
         },
       },
       { withCredentials: true },

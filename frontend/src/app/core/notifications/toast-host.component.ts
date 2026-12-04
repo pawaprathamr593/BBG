@@ -32,7 +32,7 @@ import { ToastCardComponent } from './toast-card.component';
         position: fixed;
         top: calc(var(--bbg-header-height, 56px) + env(safe-area-inset-top, 0px) + 12px);
         right: 16px;
-        z-index: 1190;
+        z-index: 2000;
         width: min(400px, calc(100vw - 32px));
         display: flex;
         flex-direction: column;

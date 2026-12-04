@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /workspace
+Disallow: /dashboard
+Disallow: /admin
+Disallow: /account
+Disallow: /enquiries
+Disallow: /login
+Disallow: /register
+Disallow: /api/
+
+Sitemap: /sitemap.xml

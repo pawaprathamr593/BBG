@@ -336,6 +336,42 @@ final readonly class EngagementDao
     {
         $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
         try {
+            if ($userId !== null) {
+                $existing = $db->createCommand(
+                    "SELECT id FROM CONTENT_VIEWS
+                     WHERE tenant_id = :tenant_id AND content_type = :content_type AND content_id = :content_id
+                       AND user_id = :user_id AND status = 'A'
+                       AND viewed_on >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 30 MINUTE)
+                     LIMIT 1",
+                    [
+                        ':tenant_id' => $tenantId,
+                        ':content_type' => $contentType,
+                        ':content_id' => $contentId,
+                        ':user_id' => $userId,
+                    ],
+                )->queryOne();
+            } else {
+                $existing = $db->createCommand(
+                    "SELECT id FROM CONTENT_VIEWS
+                     WHERE tenant_id = :tenant_id AND content_type = :content_type AND content_id = :content_id
+                       AND visitor_key = :visitor_key AND status = 'A'
+                       AND viewed_on >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 30 MINUTE)
+                     LIMIT 1",
+                    [
+                        ':tenant_id' => $tenantId,
+                        ':content_type' => $contentType,
+                        ':content_id' => $contentId,
+                        ':visitor_key' => $visitorKey,
+                    ],
+                )->queryOne();
+            }
+
+            if (is_array($existing) && !empty($existing)) {
+                $resArr['status'] = 'SUCCESS';
+                $resArr['data'] = ['recorded' => false, 'deduplicated' => true];
+                return $resArr;
+            }
+
             $db->createCommand("INSERT INTO CONTENT_VIEWS
                 (tenant_id, content_type, content_id, user_id, visitor_key, viewed_on, status, created_by, updated_by)
                 VALUES (:tenant_id, :content_type, :content_id, :user_id, :visitor_key,
@@ -344,9 +380,78 @@ final readonly class EngagementDao
                  ':user_id' => $userId, ':visitor_key' => $visitorKey,
                  ':created_by' => $userId, ':updated_by' => $userId])->execute();
             $resArr['status'] = 'SUCCESS';
-            $resArr['data'] = ['recorded' => true];
+            $resArr['data'] = ['recorded' => true, 'deduplicated' => false];
         } catch (Throwable $exception) {
             return $this->error('insertView', $exception);
+        }
+        return $resArr;
+    }
+
+    public function getPublishedBusinessContactForAction(ConnectionInterface $db, string $businessSlug): array
+    {
+        return $this->one(
+            $db,
+            "SELECT bp.id AS business_id, bp.tenant_id, bp.business_name, bp.business_slug,
+                    bp.whatsapp_number, bp.country_code, bp.latitude, bp.longitude,
+                    bp.address_line_1, bp.address_line_2, bp.city, bp.state, bp.postal_code,
+                    ss.whatsapp_enabled
+             FROM BUSINESS_PROFILES bp
+             INNER JOIN TENANTS t ON t.id = bp.tenant_id
+                AND t.tenant_status = 'ACTIVE' AND t.status = 'A'
+             INNER JOIN STOREFRONT_SETTINGS ss ON ss.tenant_id = bp.tenant_id
+                AND ss.storefront_status = 'ACTIVE' AND ss.status = 'A'
+             WHERE bp.business_slug = :business_slug
+               AND bp.approval_status = 'APPROVED'
+               AND bp.publication_status = 'PUBLISHED'
+               AND bp.status = 'A'
+             LIMIT 1",
+            [':business_slug' => $businessSlug],
+            'getPublishedBusinessContactForAction',
+        );
+    }
+
+    public function getPublishedProductForBusiness(ConnectionInterface $db, int $tenantId, int $productId): array
+    {
+        return $this->one(
+            $db,
+            "SELECT id, product_name
+             FROM PRODUCTS
+             WHERE id = :product_id AND tenant_id = :tenant_id
+               AND product_status = 'ACTIVE' AND publication_status = 'PUBLISHED' AND status = 'A'
+             LIMIT 1",
+            [':product_id' => $productId, ':tenant_id' => $tenantId],
+            'getPublishedProductForBusiness',
+        );
+    }
+
+    public function insertWhatsAppInitiation(
+        ConnectionInterface $db,
+        int $tenantId,
+        int $businessId,
+        ?int $productId,
+        int $userId,
+        string $sourceSurface,
+    ): array {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        try {
+            $db->createCommand(
+                "INSERT INTO WHATSAPP_INITIATION_EVENTS
+                 (tenant_id, business_id, product_id, user_id, source_surface, initiated_on, status, created_by, updated_by)
+                 VALUES (:tenant_id, :business_id, :product_id, :user_id, :source_surface, CURRENT_TIMESTAMP, 'A', :created_by, :updated_by)",
+                [
+                    ':tenant_id' => $tenantId,
+                    ':business_id' => $businessId,
+                    ':product_id' => $productId,
+                    ':user_id' => $userId,
+                    ':source_surface' => $sourceSurface,
+                    ':created_by' => $userId,
+                    ':updated_by' => $userId,
+                ],
+            )->execute();
+            $resArr['status'] = 'SUCCESS';
+            $resArr['data'] = ['id' => (int) $db->getLastInsertId()];
+        } catch (Throwable $exception) {
+            return $this->error('insertWhatsAppInitiation', $exception);
         }
         return $resArr;
     }

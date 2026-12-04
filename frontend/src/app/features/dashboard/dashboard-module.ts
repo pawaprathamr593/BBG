@@ -47,6 +47,8 @@ import { AdminSubscriptionReviewComponent } from './components/admin-subscriptio
 import { BusinessSubscriptionManagement } from '../business-subscriptions/business-subscription-management';
 import { PlatformCategoriesModule } from './components/platform-categories-module/platform-categories-module';
 import { PersonalAddressesModule } from './components/personal-addresses-module/personal-addresses-module';
+import { EnquiryInboxComponent } from './components/enquiry-inbox/enquiry-inbox.component';
+import { BusinessAnalyticsDashboardComponent } from './components/business-analytics-dashboard/business-analytics-dashboard.component';
 
 type EnvelopeKey =
   | 'authParam'
@@ -119,6 +121,8 @@ const ACTION_PERMISSION_CODES: Record<string, string> = {
     BusinessSubscriptionManagement,
     PlatformCategoriesModule,
     PersonalAddressesModule,
+    EnquiryInboxComponent,
+    BusinessAnalyticsDashboardComponent,
     StatusBadgeComponent,
   ],
   templateUrl: './dashboard-module.html',
@@ -791,23 +795,7 @@ export class DashboardModule implements OnInit {
           this.setListResult({ items: [] });
           break;
         case 'enquiries':
-          if (tenantId) {
-            const data = await this.request<ListResult>(
-              '/api/v1/enquiries/tenant/list',
-              'enquiryParam',
-              'listTenantEnquiries',
-              pageData,
-            );
-            this.setListResult(data);
-          } else {
-            const data = await this.request<ListResult>(
-              '/api/v1/enquiries/mine/list',
-              'enquiryParam',
-              'listMyEnquiries',
-              pageData,
-            );
-            this.setListResult(data);
-          }
+          this.setListResult({ items: [] });
           break;
         case 'payments': {
           const data = tenantId
@@ -859,31 +847,9 @@ export class DashboardModule implements OnInit {
             );
           else return this.setUnsupported('Business analytics require Business Workspace access.');
           break;
-        case 'platform-analytics': {
-          const endDate = new Date().toISOString().slice(0, 10);
-          const startDate = new Date(Date.now() - 29 * 24 * 60 * 60 * 1000)
-            .toISOString()
-            .slice(0, 10);
-          const [summary, trends] = await Promise.all([
-            this.request<DataRecord>(
-              '/api/v1/admin/analytics/summary',
-              'adminParam',
-              'getAdminAnalyticsSummary',
-            ),
-            this.request<{ items?: DataRecord[] }>(
-              '/api/v1/admin/analytics/trends',
-              'adminParam',
-              'getAdminAnalyticsTrends',
-              {
-                start_date: startDate,
-                end_date: endDate,
-              },
-            ),
-          ]);
-          this.summary.set(summary);
-          this.analyticsTrends.set(trends.items ?? []);
+        case 'platform-analytics':
+          this.setListResult({ items: [] });
           break;
-        }
         case 'categories': {
           const data = await this.request<ListResult>(
             '/api/v1/admin/categories/list',

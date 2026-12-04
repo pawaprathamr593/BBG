@@ -8,7 +8,9 @@ use App\Dao\BusinessDao;
 use App\Dao\PanDao;
 use App\Dao\TenantDao;
 use App\Services\Interfaces\IAuthServices;
+use App\Services\Interfaces\IBlacklistServices;
 use App\Services\Interfaces\IBusinessServices;
+use App\Services\Interfaces\INotificationServices;
 use App\Utils\AwsS3Storage;
 use App\Utils\PanCrypto;
 use Psr\Log\LoggerInterface;
@@ -26,6 +28,8 @@ final readonly class BusinessServices implements IBusinessServices
         private AwsS3Storage $s3Storage,
         private PanCrypto $panCrypto,
         private LoggerInterface $logger,
+        private INotificationServices $notificationServices,
+        private IBlacklistServices $blacklistServices,
     ) {}
 
     public function getBusiness(array $businessParam): array
@@ -270,6 +274,13 @@ final readonly class BusinessServices implements IBusinessServices
         }
         $categoryId = $this->positiveInt($actionData['primary_category_id'] ?? 0);
         $description = $this->optionalText($actionData['business_description'] ?? '', 5000);
+        $blacklist = $this->blacklistServices->validateFields([
+            'business_name' => $businessName,
+            'business_description' => $description,
+        ]);
+        if (!$blacklist['valid']) {
+            return $this->blacklistServices->buildFailureResponse($blacklist);
+        }
         $phone = $this->optionalText($actionData['business_phone'] ?? '', 25) ?? '';
         $whatsapp = $this->optionalText($actionData['whatsapp_number'] ?? '', 25) ?? '';
         $email = $this->optionalText($actionData['business_email'] ?? '', 190) ?? '';
@@ -318,6 +329,16 @@ final readonly class BusinessServices implements IBusinessServices
             );
         }
 
+        if ($operation === 'update') {
+            $blacklist = $this->blacklistServices->validateFields([
+                'title' => is_scalar($actionData['title'] ?? null) ? (string) $actionData['title'] : null,
+                'tagline' => is_scalar($actionData['tagline'] ?? null) ? (string) $actionData['tagline'] : null,
+                'about_text' => is_scalar($actionData['about_text'] ?? null) ? (string) $actionData['about_text'] : null,
+            ]);
+            if (!$blacklist['valid']) {
+                return $this->blacklistServices->buildFailureResponse($blacklist);
+            }
+        }
         $transaction = $this->db->beginTransaction();
         try {
             $tenantCode = 'TEN-' . strtoupper(bin2hex(random_bytes(8)));
@@ -411,6 +432,13 @@ final readonly class BusinessServices implements IBusinessServices
         }
         $categoryId = $this->positiveInt($actionData['primary_category_id'] ?? 0);
         $description = $this->optionalText($actionData['business_description'] ?? '', 5000);
+        $blacklist = $this->blacklistServices->validateFields([
+            'business_name' => $businessName,
+            'business_description' => $description,
+        ]);
+        if (!$blacklist['valid']) {
+            return $this->blacklistServices->buildFailureResponse($blacklist);
+        }
         $phone = $this->optionalText($actionData['business_phone'] ?? '', 25) ?? '';
         $whatsapp = $this->optionalText($actionData['whatsapp_number'] ?? '', 25) ?? '';
         $email = $this->optionalText($actionData['business_email'] ?? '', 190) ?? '';
@@ -486,7 +514,17 @@ final readonly class BusinessServices implements IBusinessServices
                         : 'Only the authenticated tenant owner can update a pending or rejected application.';
                     return $resArr;
                 }
-                $transaction = $this->db->beginTransaction();
+                if ($operation === 'update') {
+            $blacklist = $this->blacklistServices->validateFields([
+                'title' => is_scalar($actionData['title'] ?? null) ? (string) $actionData['title'] : null,
+                'tagline' => is_scalar($actionData['tagline'] ?? null) ? (string) $actionData['tagline'] : null,
+                'about_text' => is_scalar($actionData['about_text'] ?? null) ? (string) $actionData['about_text'] : null,
+            ]);
+            if (!$blacklist['valid']) {
+                return $this->blacklistServices->buildFailureResponse($blacklist);
+            }
+        }
+        $transaction = $this->db->beginTransaction();
                 try {
                     $transitionToPending = $resubmit || $submittingDraft;
                     $update = $this->dao->updateBusinessApplication(
@@ -506,6 +544,20 @@ final readonly class BusinessServices implements IBusinessServices
                         }
                     }
                     $transaction->commit();
+                    if ($transitionToPending) {
+                        $this->notificationServices->dispatchEvent([
+                            'notification_type' => 'BUSINESS_SUBMITTED',
+                            'title' => 'Business application submitted',
+                            'message' => $businessName . ' was submitted for verification review.',
+                            'tenant_id' => $tenantId,
+                            'actor_user_id' => $userId,
+                            'exclude_user_id' => $userId,
+                            'reference_type' => 'BUSINESS',
+                            'reference_id' => $businessId,
+                            'route' => '/admin/businesses',
+                            'platform_permission' => 'business.approve',
+                        ]);
+                    }
                     $resArr['status'] = 'SUCCESS';
                     $resArr['data'] = [
                         'business_id' => $businessId,
@@ -523,7 +575,17 @@ final readonly class BusinessServices implements IBusinessServices
 
             // A user may own multiple businesses. Each submission creates a separate tenant.
 
-            $transaction = $this->db->beginTransaction();
+            if ($operation === 'update') {
+            $blacklist = $this->blacklistServices->validateFields([
+                'title' => is_scalar($actionData['title'] ?? null) ? (string) $actionData['title'] : null,
+                'tagline' => is_scalar($actionData['tagline'] ?? null) ? (string) $actionData['tagline'] : null,
+                'about_text' => is_scalar($actionData['about_text'] ?? null) ? (string) $actionData['about_text'] : null,
+            ]);
+            if (!$blacklist['valid']) {
+                return $this->blacklistServices->buildFailureResponse($blacklist);
+            }
+        }
+        $transaction = $this->db->beginTransaction();
             try {
                 $tenantCode = 'TEN-' . strtoupper(bin2hex(random_bytes(8)));
                 $tenant = $this->dao->insertTenant($this->db, $tenantCode, $businessName, $tenantType, $userId);
@@ -568,6 +630,18 @@ final readonly class BusinessServices implements IBusinessServices
                     }
                 }
                 $transaction->commit();
+                $this->notificationServices->dispatchEvent([
+                    'notification_type' => 'BUSINESS_SUBMITTED',
+                    'title' => 'New business application submitted',
+                    'message' => $businessName . ' was submitted for verification review.',
+                    'tenant_id' => $newTenantId,
+                    'actor_user_id' => $userId,
+                    'exclude_user_id' => $userId,
+                    'reference_type' => 'BUSINESS',
+                    'reference_id' => (int) $profile['data']['id'],
+                    'route' => '/admin/businesses',
+                    'platform_permission' => 'business.approve',
+                ]);
                 $resArr['status'] = 'SUCCESS';
                 $resArr['data'] = ['business_id' => (int) $profile['data']['id'], 'tenant_id' => $newTenantId, 'approval_status' => 'PENDING'];
                 return $resArr;
@@ -728,6 +802,16 @@ final readonly class BusinessServices implements IBusinessServices
             $publish = $operation === 'publish';
         }
 
+        if ($operation === 'update') {
+            $blacklist = $this->blacklistServices->validateFields([
+                'title' => is_scalar($actionData['title'] ?? null) ? (string) $actionData['title'] : null,
+                'tagline' => is_scalar($actionData['tagline'] ?? null) ? (string) $actionData['tagline'] : null,
+                'about_text' => is_scalar($actionData['about_text'] ?? null) ? (string) $actionData['about_text'] : null,
+            ]);
+            if (!$blacklist['valid']) {
+                return $this->blacklistServices->buildFailureResponse($blacklist);
+            }
+        }
         $transaction = $this->db->beginTransaction();
         try {
             if ($operation === 'update') {
@@ -781,6 +865,39 @@ final readonly class BusinessServices implements IBusinessServices
                     $resArr['msgArr'][] = 'Storefront title, description or theme_code exceeds its allowed length.';
                     return $resArr;
                 }
+                $hasLogo = array_key_exists('logo_path', $actionData);
+                $hasCover = array_key_exists('cover_image_path', $actionData);
+                $logoPath = $hasLogo ? trim((string) ($actionData['logo_path'] ?? '')) : null;
+                $coverImagePath = $hasCover ? trim((string) ($actionData['cover_image_path'] ?? '')) : null;
+                if ($hasLogo && $logoPath !== '' && $logoPath !== null) {
+                    if (!str_starts_with($logoPath, "tenants/{$tenantId}/")) {
+                        $transaction->rollBack();
+                        $resArr['msgArr'][] = 'Invalid logo_path for this business workspace.';
+                        return $resArr;
+                    }
+                    try {
+                        $this->s3Storage->headObject($logoPath);
+                    } catch (Throwable) {
+                        $transaction->rollBack();
+                        $resArr['msgArr'][] = 'Logo file not found or upload incomplete on S3.';
+                        return $resArr;
+                    }
+                }
+                if ($hasCover && $coverImagePath !== '' && $coverImagePath !== null) {
+                    if (!str_starts_with($coverImagePath, "tenants/{$tenantId}/")) {
+                        $transaction->rollBack();
+                        $resArr['msgArr'][] = 'Invalid cover_image_path for this business workspace.';
+                        return $resArr;
+                    }
+                    try {
+                        $this->s3Storage->headObject($coverImagePath);
+                    } catch (Throwable) {
+                        $transaction->rollBack();
+                        $resArr['msgArr'][] = 'Cover image file not found or upload incomplete on S3.';
+                        return $resArr;
+                    }
+                }
+
                 $updated = $this->dao->updateStorefrontSettings(
                     $this->db, $tenantId, $userId,
                     $this->optionalText($titleInput, 180),
@@ -792,6 +909,21 @@ final readonly class BusinessServices implements IBusinessServices
                     $transaction->rollBack();
                     return $this->propagateFailure($updated, 'BusinessServices::manageMyStorefront');
                 }
+                if ($hasLogo || $hasCover) {
+                    $mediaUpdate = $this->dao->updateBusinessMediaPaths(
+                        $this->db,
+                        $tenantId,
+                        $userId,
+                        $hasLogo,
+                        $logoPath,
+                        $hasCover,
+                        $coverImagePath,
+                    );
+                    if ($mediaUpdate['status'] !== 'SUCCESS') {
+                        $transaction->rollBack();
+                        return $this->propagateFailure($mediaUpdate, 'BusinessServices::manageMyStorefront');
+                    }
+                }
                 if (array_key_exists('whatsapp_number', $actionData)) {
                     $whatsappUpdate = $this->dao->updateWhatsAppNumber($this->db, $tenantId, $userId, $whatsapp);
                     if ($whatsappUpdate['status'] !== 'SUCCESS') {
@@ -800,6 +932,18 @@ final readonly class BusinessServices implements IBusinessServices
                     }
                 }
                 $transaction->commit();
+                $this->notificationServices->dispatchEvent([
+                    'notification_type' => 'BUSINESS_SUBMITTED',
+                    'title' => 'New business application submitted',
+                    'message' => $businessName . ' was submitted for verification review.',
+                    'tenant_id' => $newTenantId,
+                    'actor_user_id' => $userId,
+                    'exclude_user_id' => $userId,
+                    'reference_type' => 'BUSINESS',
+                    'reference_id' => (int) $profile['data']['id'],
+                    'route' => '/admin/businesses',
+                    'platform_permission' => 'business.approve',
+                ]);
                 $resArr['status'] = 'SUCCESS';
                 $resArr['data'] = ['tenant_id' => $tenantId];
                 return $resArr;
@@ -837,6 +981,13 @@ final readonly class BusinessServices implements IBusinessServices
         if ($tenantId === null || $businessId === null || $businessName === null) {
             $resArr['msgArr'][] = 'tenant_id, business_id and business_name are required.';
             return $resArr;
+        }
+        $blacklist = $this->blacklistServices->validateFields([
+            'business_name' => $businessName,
+            'business_description' => is_scalar($actionData['business_description'] ?? null) ? (string) $actionData['business_description'] : null,
+        ]);
+        if (!$blacklist['valid']) {
+            return $this->blacklistServices->buildFailureResponse($blacklist);
         }
         $access = $this->requireTenantPermission((int) $principal['data']['user_id'], $tenantId, 'business.update', 'BusinessServices::manageBusinessProfile');
         if ($access['status'] !== 'SUCCESS') return $access;
@@ -1203,6 +1354,16 @@ final readonly class BusinessServices implements IBusinessServices
             return $validation;
         }
 
+        if ($operation === 'update') {
+            $blacklist = $this->blacklistServices->validateFields([
+                'title' => is_scalar($actionData['title'] ?? null) ? (string) $actionData['title'] : null,
+                'tagline' => is_scalar($actionData['tagline'] ?? null) ? (string) $actionData['tagline'] : null,
+                'about_text' => is_scalar($actionData['about_text'] ?? null) ? (string) $actionData['about_text'] : null,
+            ]);
+            if (!$blacklist['valid']) {
+                return $this->blacklistServices->buildFailureResponse($blacklist);
+            }
+        }
         $transaction = $this->db->beginTransaction();
         try {
             $saved = $this->persistPanSubmission($tenantId, $userId, $panInput);

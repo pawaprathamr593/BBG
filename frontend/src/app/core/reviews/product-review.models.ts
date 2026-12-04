@@ -55,6 +55,38 @@ export interface ProductReviewsListResponse {
   };
 }
 
+export interface BusinessReviewItem {
+  id: number;
+  product_id: number;
+  rating: number;
+  review_title: string | null;
+  review_text: string;
+  is_verified_purchase: boolean;
+  helpful_count: number;
+  reviewed_on: string;
+  author_name: string;
+  product_name: string;
+  product_code: string;
+  product_image_url: string | null;
+}
+
+export interface BusinessReviewsSummary {
+  average_rating: number | null;
+  total_reviews: number;
+  rating_breakdown: Record<'5' | '4' | '3' | '2' | '1', number>;
+}
+
+export interface BusinessReviewsListResponse {
+  summary: BusinessReviewsSummary;
+  items: BusinessReviewItem[];
+  pagination: {
+    page: number;
+    page_size: number;
+    total_count: number;
+    total_pages: number;
+  };
+}
+
 export interface CreateProductReviewDto {
   product_id: number;
   rating: number;

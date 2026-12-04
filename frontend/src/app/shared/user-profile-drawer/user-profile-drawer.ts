@@ -2,6 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
+import { NotificationService } from '../../core/notifications/notification.service';
 import { ThemeMode, ThemeService } from '../../core/theme/theme.service';
 import { WorkspaceContextService } from '../../core/workspace/workspace-context.service';
 import { WorkspaceDrawer } from '../workspace-drawer/workspace-drawer';
@@ -270,6 +271,7 @@ export class UserProfileDrawerComponent {
   readonly workspace = inject(WorkspaceContextService);
   private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
+  private readonly notifications = inject(NotificationService);
 
   readonly open = signal(false);
   readonly avatarBroken = signal(false);
@@ -373,8 +375,11 @@ export class UserProfileDrawerComponent {
     this.workspace.clear();
     try {
       await this.auth.logout();
+      this.notifications.info('You have been signed out.');
     } catch (error) {
-      this.logoutError.set(this.auth.errorMessage(error));
+      const msg = this.auth.errorMessage(error);
+      this.logoutError.set(msg);
+      this.notifications.error(msg);
     } finally {
       this.close();
       await this.router.navigateByUrl(destination);

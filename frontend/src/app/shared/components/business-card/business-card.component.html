@@ -186,6 +186,15 @@
           <span class="action-text">Unavailable</span>
         </button>
       }
+      <button
+        type="button"
+        class="btn-action-report-subtle"
+        (click)="onReportClick($event)"
+        [attr.aria-label]="'Report ' + business().business_name"
+        title="Report Business"
+      >
+        ⚑
+      </button>
     </div>
   </div>
 </article>

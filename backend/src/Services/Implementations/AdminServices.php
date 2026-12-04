@@ -8,6 +8,8 @@ use App\Dao\AdminDao;
 use App\Dao\PanDao;
 use App\Services\Interfaces\IAdminServices;
 use App\Services\Interfaces\IAuthServices;
+use App\Services\Interfaces\INotificationServices;
+use App\Utils\AnalyticsExportBuilder;
 use App\Utils\AwsS3Storage;
 use App\Utils\PanCrypto;
 use DateTimeImmutable;
@@ -26,6 +28,7 @@ final readonly class AdminServices implements IAdminServices
         private AwsS3Storage $s3Storage,
         private PanCrypto $panCrypto,
         private LoggerInterface $logger,
+        private INotificationServices $notificationServices,
     ) {}
 
     public function getAdmin(array $adminParam): array
@@ -85,6 +88,12 @@ final readonly class AdminServices implements IAdminServices
                 case 'getAdminAnalyticsTrends':
                     $resArr = $this->getAdminAnalyticsTrends($actionData);
                     break;
+                case 'getPlatformAnalyticsDashboard':
+                    $resArr = $this->getPlatformAnalyticsDashboard($actionData);
+                    break;
+                case 'exportPlatformAnalytics':
+                    $resArr = $this->exportPlatformAnalytics($actionData);
+                    break;
                 case 'listModerationQueue':
                     $resArr = $this->getModerationQueue($actionData);
                     break;
@@ -102,6 +111,9 @@ final readonly class AdminServices implements IAdminServices
                     break;
                 case 'getAdminPanDetail':
                     $resArr = $this->getAdminPanDetail($actionData);
+                    break;
+                case 'listPlatformContent':
+                    $resArr = $this->listPlatformContent($actionData);
                     break;
                 default:
                     $resArr['msgArr'][] = 'Unsupported administration read action.';
@@ -133,6 +145,9 @@ final readonly class AdminServices implements IAdminServices
             switch ((string) $adminParam['actionType']) {
                 case 'suspendPlatformUser':
                     $resArr = $this->managePlatformUser($actionData, 'SUSPENDED');
+                    break;
+                case 'savePlatformContent':
+                    $resArr = $this->savePlatformContent($actionData);
                     break;
                 case 'restorePlatformUser':
                     $resArr = $this->managePlatformUser($actionData, 'ACTIVE');
@@ -495,6 +510,30 @@ final readonly class AdminServices implements IAdminServices
                 return $this->propagateFailure($audit, 'AdminServices::manageBusinessDecision');
             }
             $transaction->commit();
+            $businessName = (string) ($business['data']['business_name'] ?? ('Business #' . $businessId));
+            $notifType = $newStatus === 'APPROVED' ? 'BUSINESS_APPROVED' : ($newStatus === 'REJECTED' ? 'BUSINESS_REJECTED' : 'BUSINESS_SUBMITTED');
+            $notifTitle = match ($newStatus) {
+                'APPROVED' => 'Business application approved',
+                'REJECTED' => 'Business application needs attention',
+                default => 'Business application reopened',
+            };
+            $notifMessage = match ($newStatus) {
+                'APPROVED' => $businessName . ' has been approved and is now active.',
+                'REJECTED' => $businessName . ' was rejected: ' . ($reason ?? 'See review notes.'),
+                default => $businessName . ' was reopened for review.',
+            };
+            $this->notificationServices->dispatchEvent([
+                'notification_type' => $notifType,
+                'title' => $notifTitle,
+                'message' => $notifMessage,
+                'tenant_id' => $tenantId,
+                'actor_user_id' => $adminId,
+                'exclude_user_id' => $adminId,
+                'reference_type' => 'BUSINESS',
+                'reference_id' => $businessId,
+                'route' => '/workspace',
+                'tenant_owners' => true,
+            ]);
             return $result;
         } catch (Throwable $exception) {
             if ($transaction->isActive()) {
@@ -1421,6 +1460,20 @@ final readonly class AdminServices implements IAdminServices
             }
 
             $transaction->commit();
+            $this->notificationServices->dispatchEvent([
+                'notification_type' => $approve ? 'SUBSCRIPTION_APPROVED' : 'SUBSCRIPTION_REJECTED',
+                'title' => $approve ? 'Subscription approved' : 'Subscription payment proof rejected',
+                'message' => $approve
+                    ? 'Your subscription #' . $subscriptionId . ' is now active.'
+                    : ('Your subscription #' . $subscriptionId . ' was rejected: ' . $reason),
+                'tenant_id' => $tenantId,
+                'actor_user_id' => $adminId,
+                'exclude_user_id' => $adminId,
+                'reference_type' => 'SUBSCRIPTION',
+                'reference_id' => $subscriptionId,
+                'route' => '/dashboard/subscription',
+                'tenant_owners' => true,
+            ]);
             return $result;
         } catch (Throwable $exception) {
             if ($transaction->isActive()) {
@@ -1574,6 +1627,213 @@ final readonly class AdminServices implements IAdminServices
         $resArr['status'] = 'SUCCESS';
         $resArr['data'] = ['items' => $result['data']];
         return $resArr;
+    }
+
+    private function getPlatformAnalyticsDashboard(array $actionData): array
+    {
+        return $this->buildPlatformAnalyticsPayload($actionData, false);
+    }
+
+    private function exportPlatformAnalytics(array $actionData): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $format = strtolower(trim((string) ($actionData['format'] ?? 'csv')));
+        if (!in_array($format, ['pdf', 'xlsx', 'excel', 'csv'], true)) {
+            $resArr['msgArr'][] = 'Invalid export format. Allowed: pdf, xlsx, csv.';
+            return $resArr;
+        }
+        $built = $this->buildPlatformAnalyticsPayload($actionData, true);
+        if ($built['status'] !== 'SUCCESS') {
+            return $built;
+        }
+
+        try {
+            $d = $built['data'];
+            $sec = $d['sections'] ?? [];
+            $exportReport = [
+                'business_name' => 'BBG Platform Administration',
+                'currency' => 'INR',
+                'timezone' => $d['reporting_period']['timezone'] ?? 'UTC',
+                'date_from' => $d['reporting_period']['date_from'] ?? null,
+                'date_to' => $d['reporting_period']['date_to'] ?? null,
+                'generated_at' => $d['generated_at'] ?? gmdate('c'),
+                'sales' => !empty($sec['commerce']) ? [
+                    'summary' => [
+                        'total_sales' => $sec['commerce']['summary']['total_gmv'] ?? 0,
+                        'total_orders' => $sec['commerce']['summary']['total_orders'] ?? 0,
+                        'avg_order_value' => $sec['commerce']['summary']['avg_order_value'] ?? 0,
+                    ],
+                    'daily_trend' => [],
+                ] : null,
+                'customers' => !empty($sec['users']) ? [
+                    'summary' => [
+                        'total_customers' => $sec['users']['summary']['total_users'] ?? 0,
+                        'new_customers' => $sec['users']['summary']['new_users'] ?? 0,
+                        'returning_customers' => 0,
+                    ],
+                    'top_customers' => [],
+                ] : null,
+                'operations' => !empty($sec['commerce']['order_lifecycle']) ? [
+                    'order_lifecycle' => $sec['commerce']['order_lifecycle'],
+                    'enquiry_funnel' => null,
+                ] : null,
+            ];
+            $resArr['status'] = 'SUCCESS';
+            $resArr['data'] = AnalyticsExportBuilder::build($format, $exportReport);
+            return $resArr;
+        } catch (Throwable $e) {
+            $this->logger->error('AdminServices::exportPlatformAnalytics failed.', ['exception' => $e]);
+            $resArr['status'] = 'EXCEPTION';
+            $resArr['msgArr'][] = 'Unable to export platform analytics.';
+            return $resArr;
+        }
+    }
+
+    private function buildPlatformAnalyticsPayload(array $actionData, bool $requireExport): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $context = $this->platformContext($actionData, 'report.view');
+        if ($context['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($context, 'AdminServices::buildPlatformAnalyticsPayload');
+        }
+        $userId = (int) $context['data']['user_id'];
+        $canExport = $this->hasPlatformPerm($userId, 'report.create');
+        if ($requireExport && !$canExport) {
+            $resArr['msgArr'][] = 'report.create platform permission is required to export analytics.';
+            return $resArr;
+        }
+
+        $range = $this->resolveAnalyticsDateRange($actionData);
+        if ($range['error'] !== null) {
+            $resArr['msgArr'][] = $range['error'];
+            return $resArr;
+        }
+
+        $perms = [
+            'dashboard' => true,
+            'users' => $this->hasPlatformPerm($userId, 'user.view'),
+            'businesses' => $this->hasPlatformPerm($userId, 'business.view'),
+            'subscriptions' => $this->hasPlatformPerm($userId, 'subscription.view'),
+            'commerce' => $this->hasPlatformPerm($userId, 'order.view') || $this->hasPlatformPerm($userId, 'admin.view'),
+            'moderation' => $this->hasPlatformPerm($userId, 'admin.view'),
+            'export' => $canExport,
+        ];
+
+        $dash = $this->dao->getPlatformAnalyticsDashboard(
+            $this->db,
+            $range['date_from'],
+            $range['date_to'],
+            $range['prev_from'],
+            $range['prev_to'],
+            $perms,
+        );
+        if ($dash['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($dash, 'AdminServices::buildPlatformAnalyticsPayload');
+        }
+
+        $resArr['status'] = 'SUCCESS';
+        $resArr['data'] = [
+            'currency' => 'INR',
+            'generated_at' => gmdate('c'),
+            'reporting_period' => [
+                'preset' => $range['period'],
+                'date_from' => $range['date_from'],
+                'date_to' => $range['date_to'],
+                'previous_from' => $range['prev_from'],
+                'previous_to' => $range['prev_to'],
+                'inclusive' => true,
+                'timezone' => date_default_timezone_get() ?: 'UTC',
+            ],
+            'permissions' => $perms,
+            'sections' => $dash['data']['sections'] ?? [],
+            'trends' => $dash['data']['trends'] ?? [],
+        ];
+        return $resArr;
+    }
+
+    private function hasPlatformPerm(int $userId, string $code): bool
+    {
+        $res = $this->dao->hasPlatformPermission($this->db, $userId, $code);
+        return $res['status'] === 'SUCCESS' && $res['data'] !== [];
+    }
+
+    /**
+     * @return array{period:string,date_from:?string,date_to:?string,prev_from:?string,prev_to:?string,error:?string}
+     */
+    private function resolveAnalyticsDateRange(array $actionData): array
+    {
+        $rawFrom = $actionData['date_from'] ?? null;
+        $rawTo = $actionData['date_to'] ?? null;
+        $dateFrom = $this->dateText($rawFrom);
+        $dateTo = $this->dateText($rawTo);
+        if (($rawFrom !== null && $rawFrom !== '' && $dateFrom === null)
+            || ($rawTo !== null && $rawTo !== '' && $dateTo === null)
+        ) {
+            return ['period' => 'custom', 'date_from' => null, 'date_to' => null, 'prev_from' => null, 'prev_to' => null, 'error' => 'Invalid date format. Use YYYY-MM-DD.'];
+        }
+        if (($dateFrom !== null && $dateTo === null) || ($dateFrom === null && $dateTo !== null)) {
+            return ['period' => 'custom', 'date_from' => null, 'date_to' => null, 'prev_from' => null, 'prev_to' => null, 'error' => 'Both start and end dates are required for a custom range.'];
+        }
+        if ($dateFrom !== null && $dateTo !== null && $dateFrom > $dateTo) {
+            return ['period' => 'custom', 'date_from' => null, 'date_to' => null, 'prev_from' => null, 'prev_to' => null, 'error' => 'Start date cannot be after end date.'];
+        }
+
+        $period = strtolower(trim((string) ($actionData['period'] ?? '30d')));
+        $today = date('Y-m-d');
+        if ($dateFrom === null && $dateTo === null) {
+            switch ($period) {
+                case 'today':
+                    $dateFrom = $today;
+                    $dateTo = $today;
+                    break;
+                case 'yesterday':
+                    $y = date('Y-m-d', strtotime('-1 day'));
+                    $dateFrom = $y;
+                    $dateTo = $y;
+                    break;
+                case '7d':
+                case '30d':
+                case '90d':
+                    $days = (int) substr($period, 0, -1) - 1;
+                    $dateTo = $today;
+                    $dateFrom = date('Y-m-d', strtotime("-{$days} days"));
+                    break;
+                case 'this_month':
+                    $dateFrom = date('Y-m-01');
+                    $dateTo = $today;
+                    break;
+                case 'previous_month':
+                    $dateFrom = date('Y-m-01', strtotime('first day of last month'));
+                    $dateTo = date('Y-m-t', strtotime('last day of last month'));
+                    break;
+                case 'this_year':
+                    $dateFrom = date('Y-01-01');
+                    $dateTo = $today;
+                    break;
+                case 'all':
+                    return ['period' => 'all', 'date_from' => null, 'date_to' => null, 'prev_from' => null, 'prev_to' => null, 'error' => null];
+                default:
+                    $period = '30d';
+                    $dateTo = $today;
+                    $dateFrom = date('Y-m-d', strtotime('-29 days'));
+                    break;
+            }
+        } else {
+            $period = 'custom';
+        }
+
+        $spanDays = max(0, (int) floor((strtotime($dateTo) - strtotime($dateFrom)) / 86400));
+        $prevTo = date('Y-m-d', strtotime($dateFrom . ' -1 day'));
+        $prevFrom = date('Y-m-d', strtotime($prevTo . " -{$spanDays} days"));
+
+        return [
+            'period' => $period,
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'prev_from' => $prevFrom,
+            'prev_to' => $prevTo,
+            'error' => null,
+        ];
     }
 
     private function getModerationQueue(array $actionData): array
@@ -2053,5 +2313,61 @@ final readonly class AdminServices implements IAdminServices
             'due_on' => $dueOn,
         ];
         return $resArr;
+    }
+
+    private function listPlatformContent(array $actionData): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $context = $this->platformContext($actionData, 'admin.view');
+        if ($context['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($context, 'AdminServices::listPlatformContent');
+        }
+        $rows = $this->dao->listPlatformContent($this->db);
+        if ($rows['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($rows, 'AdminServices::listPlatformContent');
+        }
+        $resArr['status'] = 'SUCCESS';
+        $resArr['data'] = ['items' => $rows['data']];
+        return $resArr;
+    }
+
+    private function savePlatformContent(array $actionData): array
+    {
+        $resArr = ['status' => 'FAILED', 'msgArr' => [], 'data' => []];
+        $context = $this->platformContext($actionData, 'admin.update');
+        if ($context['status'] !== 'SUCCESS') {
+            return $this->propagateFailure($context, 'AdminServices::savePlatformContent');
+        }
+        $adminUserId = (int) $context['data']['user_id'];
+        $contentKey = strtolower(trim((string) ($actionData['content_key'] ?? '')));
+        if ($contentKey === '' || !preg_match('/^[a-z0-9._-]{2,100}$/', $contentKey)) {
+            $resArr['msgArr'][] = 'A valid content_key (lowercase alphanumeric, ., _, -) is required.';
+            return $resArr;
+        }
+        $title = $this->nullableText($actionData['title'] ?? null, 180);
+        if ($title === null) {
+            $resArr['msgArr'][] = 'A non-empty title is required.';
+            return $resArr;
+        }
+        $rawBody = is_scalar($actionData['body'] ?? null) ? (string) $actionData['body'] : '';
+        $sanitizedBody = $this->sanitizePlatformHtml($rawBody);
+        $publish = (bool) ($actionData['publish'] ?? false);
+
+        return $this->dao->upsertPlatformContent(
+            $this->db,
+            $contentKey,
+            $title,
+            $sanitizedBody,
+            $publish,
+            $adminUserId,
+        );
+    }
+
+    private function sanitizePlatformHtml(string $raw): string
+    {
+        $withoutDangerousTags = preg_replace('/<(script|style|iframe|object|embed|svg|form|input)[^>]*>.*?<\/\1>/is', '', $raw) ?? $raw;
+        $stripped = strip_tags($withoutDangerousTags, '<p><br><strong><em><ul><ol><li><a>');
+        $cleanedAttrs = preg_replace('/\s+on[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $stripped) ?? $stripped;
+        return trim((string) (preg_replace('/javascript\s*:/i', '', $cleanedAttrs) ?? $cleanedAttrs));
     }
 }

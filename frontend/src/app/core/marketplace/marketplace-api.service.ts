@@ -15,13 +15,12 @@ export interface MarketplaceCategory {
 
 export interface MarketplaceBusiness {
   id: number;
+  tenant_id?: number | null;
   business_name: string;
   business_slug: string;
   business_description: string | null;
   category_id: number | null;
   category_name: string | null;
-  business_phone: string | null;
-  business_email: string | null;
   logo_path: string | null;
   cover_image_path: string | null;
   city: string | null;
@@ -29,7 +28,8 @@ export interface MarketplaceBusiness {
   postal_code: string | null;
   country_code?: string | null;
   whatsapp_enabled: boolean;
-  whatsapp_number?: string | null;
+  whatsapp_available?: boolean;
+  directions_available?: boolean;
   accept_online_orders: boolean;
   rank?: number;
   popularity?: {
@@ -86,7 +86,7 @@ export interface MarketplaceProduct {
     state?: string | null;
     country_code?: string | null;
     whatsapp_enabled?: boolean;
-    whatsapp_number?: string | null;
+    whatsapp_available?: boolean;
   };
   distance_km?: number;
   popularity?: { views: number; likes: number; engagements: number };
@@ -113,8 +113,6 @@ export interface MarketplaceBusinessDetail {
       postal_code: string | null;
       country_code: string | null;
     };
-    whatsapp_number?: string | null;
-    location?: { latitude: number | null; longitude: number | null };
   };
   storefront: MarketplaceStorefront;
 }
