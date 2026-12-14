@@ -35,6 +35,14 @@
 - Update/delete/default also require a positive `address_id`. Delete is a soft delete. Default changes are transactional and clear the prior default for that tenant-customer pair.
 - A dedicated address book should be integrated into the business-specific storefront/checkout flow once the frontend has a trustworthy selected tenant ID. Do not create a global address list or trust a manually entered tenant ID.
 
+## Tenant-scoped customer address API client
+
+- Added `CustomerAddressService` with typed address/list/mutation contracts for the registered Customer API actions.
+- Every operation requires a positive tenant context; update, delete and default additionally require a positive address ID. The service sends only the confirmed `customerParam` envelope and exact backend action names.
+- The backend service resolves the authenticated customer's tenant-customer record and verifies tenant eligibility; the frontend-supplied tenant ID is context only and is never treated as authorization.
+- Unit tests cover list/create/update/delete/default request payloads, invalid identifiers and backend failure propagation.
+- This is an API foundation only. No global address book or standalone address screen was added. Storefront checkout must pass the `tenant_id` from its loaded `MarketplaceBusiness` record, and backend eligibility checks remain authoritative.
+
 ## Data and contract constraints
 
 The public home-summary response exposes categories, businesses and promotions. It does not provide verified monthly business rankings or monthly product rankings. The homepage therefore does not invent a "top business" or "top product" list, rank, rating, sales count or popularity score. A ranking feature still needs an approved ranking methodology and backend response.
