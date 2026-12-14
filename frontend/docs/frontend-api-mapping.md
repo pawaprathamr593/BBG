@@ -150,7 +150,7 @@ The checked-in Yii web middleware stack currently contains content negotiation, 
 ### API-CUST — consumer identity and addresses
 
 **Frontend screens:** Customer identity details and a per-business address book used by storefront checkout.  
-**Calling service:** planned `CustomerService`; the current Consumer workspace exposes the registered customer-profile read action.
+**Calling service:** `CustomerAddressService` at `frontend/src/app/features/customers/customer-address.service.ts`; the current Consumer workspace also exposes the registered customer-profile read action.
 
 | Method | Exact path | Screen/action | Status / contract |
 |---|---|---|---|
@@ -169,9 +169,9 @@ The checked-in Yii web middleware stack currently contains content negotiation, 
 - Create/update accept those address fields. `address_line_1` is required (maximum 190); optional limits are `address_label` 50, `recipient_name` 150, `mobile` 25, `address_line_2` 190, `city` 100, `state` 100 and `postal_code` 15. `country_code` defaults to `IN` and must contain exactly two characters. `is_default` is interpreted as a boolean-like value.
 - Create/update return the address `id`. Update/delete/default require a positive `address_id`. Delete sets the record's status to `Z`; default changes clear the prior default and set the requested address in a transaction.
 
-**Frontend DTOs:** the field contract is documented, but typed address DTOs and a dedicated address UI are not yet implemented.  
+**Frontend DTOs/client:** `CustomerAddress`, `CustomerAddressInput`, `CustomerAddressList` and `CustomerAddressMutationResult` are implemented in the typed API client. The client requires a positive tenant ID for every operation, requires an address ID for update/delete/default, uses the `customerParam` envelope and surfaces backend failures. Unit tests cover list/create/update/delete/default request construction, invalid IDs and backend failure handling. No address UI is wired yet.  
 **Authentication/tenant boundary:** bearer access token plus the storefront's selected tenant context; backend eligibility and customer ownership checks remain authoritative.  
-**Remaining integration decision:** the storefront must provide a trusted tenant ID to the checkout/address UI. Do not turn these routes into a global Consumer address book or accept an arbitrary tenant ID from a user-entered field. Guest identity/guest checkout policy also remains unconfirmed.
+**Remaining integration decision:** the storefront must pass its `MarketplaceBusiness.tenant_id` from the loaded business-detail response to the checkout/address UI. The backend independently checks tenant eligibility and resolves the signed-in user's tenant-customer record. This client-side tenant ID is context, not authorization. Do not turn these routes into a global Consumer address book or accept an arbitrary tenant ID from a user-entered field. Guest identity/guest checkout policy also remains unconfirmed.
 
 ### API-ORD — cart and orders
 
