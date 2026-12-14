@@ -2,7 +2,6 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { ApiError } from '../../core/http/api-error';
 import { ApiService } from '../../core/http/api.service';
-import { ApiEnvelope } from '../../core/http/api.models';
 
 export interface CustomerAddress {
   id: number;
@@ -64,7 +63,6 @@ export class CustomerAddressService {
       '/api/v1/customers/addresses/update',
       'updateMyAddress',
       { ...address, tenant_id: this.requireTenantId(tenantId), address_id: this.requireAddressId(addressId) },
-      true,
     );
   }
 
@@ -73,7 +71,6 @@ export class CustomerAddressService {
       '/api/v1/customers/addresses/delete',
       'deleteMyAddress',
       { tenant_id: this.requireTenantId(tenantId), address_id: this.requireAddressId(addressId) },
-      true,
     );
   }
 
@@ -82,7 +79,6 @@ export class CustomerAddressService {
       '/api/v1/customers/addresses/default',
       'setDefaultAddress',
       { tenant_id: this.requireTenantId(tenantId), address_id: this.requireAddressId(addressId) },
-      true,
     );
   }
 
