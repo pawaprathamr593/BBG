@@ -48,7 +48,6 @@ export class CustomerAddressService {
       '/api/v1/customers/addresses/list',
       'listMyAddresses',
       { tenant_id: this.requireTenantId(tenantId) },
-      false,
     );
   }
 
@@ -57,7 +56,6 @@ export class CustomerAddressService {
       '/api/v1/customers/addresses/create',
       'createMyAddress',
       { ...address, tenant_id: this.requireTenantId(tenantId) },
-      true,
     );
   }
 
@@ -106,7 +104,6 @@ export class CustomerAddressService {
     path: string,
     actionType: string,
     actionData: Record<string, unknown>,
-    manage: boolean,
   ): Promise<T> {
     const envelope = await firstValueFrom(this.api.post<T>(path, {
       customerParam: { actionType, actionData },
