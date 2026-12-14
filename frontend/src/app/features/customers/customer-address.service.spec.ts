@@ -47,6 +47,33 @@ describe('CustomerAddressService', () => {
     http.expectNone('/api/v1/customers/addresses/delete');
   });
 
+  it('updates an address with its tenant and address identifiers', async () => {
+    const address = { address_line_1: 'Updated Road', city: 'Pune' };
+    const resultPromise = service.update(12, 31, address);
+    const request = http.expectOne('/api/v1/customers/addresses/update');
+    expect(request.request.body).toEqual({
+      customerParam: {
+        actionType: 'updateMyAddress',
+        actionData: { ...address, tenant_id: 12, address_id: 31 },
+      },
+    });
+    request.flush({ status: 'SUCCESS', msgArr: [], data: { id: 31 } });
+    await expect(resultPromise).resolves.toEqual({ id: 31 });
+  });
+
+  it('soft-deletes an address through the registered delete action', async () => {
+    const resultPromise = service.delete(12, 31);
+    const request = http.expectOne('/api/v1/customers/addresses/delete');
+    expect(request.request.body).toEqual({
+      customerParam: {
+        actionType: 'deleteMyAddress',
+        actionData: { tenant_id: 12, address_id: 31 },
+      },
+    });
+    request.flush({ status: 'SUCCESS', msgArr: [], data: { id: 31 } });
+    await expect(resultPromise).resolves.toEqual({ id: 31 });
+  });
+
   it('sets the default address through the registered customer action', async () => {
     const resultPromise = service.setDefault(12, 31);
     const request = http.expectOne('/api/v1/customers/addresses/default');
