@@ -78,3 +78,11 @@
 - Do not modify backend source, migrations, seed scripts or database objects as part of frontend work.
 - Do not merge into `main` or deploy without explicit approval.
 - Keep access tokens in memory, exclude authenticated/private API responses from service-worker caching, deny unknown permissions and let the backend enforce authorization and tenant isolation.
+
+## 21 December 2026 — storefront checkout address integration
+
+- Connected the existing `CustomerAddressService` to the storefront cart checkout. The selected `MarketplaceBusiness.business.tenant_id` is used for list/create/default address actions.
+- Added saved-address selection, default-address preselection, explicit save-address and set-default actions, and an independent address error state. Customers can still enter a manual delivery address when address lookup fails.
+- The checkout request contract remains unchanged and continues to submit the existing `shipping_address` fields; no address ID or new backend field is introduced.
+- Backend service implementation and controller dispatch were inspected read-only. The Customer controller maps the five address actions to `CustomerServicesV1`; Cart controller maps checkout to `CartServicesV1`. Backend Core/DAO remain responsible for eligibility, ownership and checkout validation.
+- Validation for this increment is pending GitHub Actions. The existing frontend lint/E2E limitations remain: no lint script or Playwright runner is configured.
