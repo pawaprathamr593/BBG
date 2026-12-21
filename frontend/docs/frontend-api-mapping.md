@@ -460,3 +460,10 @@ The frontend workspace configuration is in `frontend/src/app/features/workspaces
 The shared API adapter posts the configured module envelope (for example `dashboardParam`, `customerParam`, `cartParam`, `businessParam`, `catalogueParam` and `adminParam`) to the exact registered POST route. Read actions send an empty `actionData` unless the route requires lookup input. Write/detail actions with unknown DTO fields require a non-empty JSON object entered by the operator. This is a contract-safe bridge, not a substitute for field-specific forms, client validation or backend integration tests.
 
 **Still not mapped to an implemented route:** inventory, purchasing/procurement, notifications, direct messaging and conditional tenant ERP modules. Tenant selection/activation semantics and the approved permission-code catalogue also remain open. No tenant ID or role is inferred from a URL.
+
+### Storefront checkout address integration (21 December 2026)
+
+- The storefront cart first loads its `MarketplaceBusinessDetail`; the verified `business.tenant_id` is the tenant context passed to `CustomerAddressService`.
+- Checkout can list addresses through `POST /api/v1/customers/addresses/list`, select a saved address to populate the existing shipping form, create an address through `/api/v1/customers/addresses/create`, and set the selected address as default through `/api/v1/customers/addresses/default`.
+- The checkout request remains unchanged: `POST /api/v1/cart/checkout` with `cartParam.actionData.tenant_id`, `shipping_address` and optional `notes`. The selected address is copied into the existing shipping-address payload; no address ID or new checkout field is added.
+- Address lookup failures do not prevent manual address entry. The UI makes clear that saved addresses belong to the current business. Yii 3 remains responsible for tenant eligibility, customer ownership and address validation.
