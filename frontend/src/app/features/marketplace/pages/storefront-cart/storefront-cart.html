@@ -42,7 +42,7 @@
           <div><span>Subtotal</span><strong>{{ formatMoney(cart()?.subtotal) }}</strong></div>
           <p class="summary-note">Taxes and final totals are recalculated by the server at checkout. Current order quantities support up to two decimal places.</p>
           @if (data.storefront.accept_online_orders) {
-            <button class="checkout-button" type="button" [disabled]="busy()" (click)="checkoutOpen.set(!checkoutOpen())">{{ checkoutOpen() ? 'Hide checkout' : 'Continue to checkout' }}</button>
+            <button class="checkout-button" type="button" [disabled]="busy()" (click)="toggleCheckout()">{{ checkoutOpen() ? 'Hide checkout' : 'Continue to checkout' }}</button>
           } @else {
             <p class="summary-note">Online checkout is not enabled for this storefront.</p>
           }
@@ -52,7 +52,21 @@
         <section class="checkout-panel">
           <p class="eyebrow">DELIVERY DETAILS</p>
           <h2>Where should the business deliver?</h2>
-          <p>Enter the delivery address for this order. The business will receive the order as unpaid.</p>
+          <p>Choose an address saved with this business or enter a different delivery address. The business will receive the order as unpaid.</p>
+          <div class="saved-addresses">
+            <label for="saved-address">Saved addresses for {{ data.business.business_name }}</label>
+            <select id="saved-address" [value]="selectedAddressId() ?? ''" (change)="selectAddress($event)" [disabled]="addressLoading() || addressBusy()">
+              <option value="">Enter a different address</option>
+              @for (address of addresses(); track address.id) {
+                <option [value]="address.id">{{ address.address_label || address.address_line_1 }} — {{ address.city }}</option>
+              }
+            </select>
+            @if (addressLoading()) { <p class="summary-note" role="status">Loading saved addresses…</p> }
+            @if (addressError()) { <p class="feedback error" role="alert">{{ addressError() }}</p> }
+            @if (selectedAddressId()) {
+              <button class="address-secondary-button" type="button" [disabled]="addressBusy()" (click)="makeDefaultAddress()">Make this the default address for this business</button>
+            }
+          </div>
           <form [formGroup]="shippingForm" (ngSubmit)="placeOrder()">
             <label for="recipient-name">Recipient name</label><input id="recipient-name" formControlName="recipient_name" autocomplete="name">
             <label for="recipient-mobile">Mobile number</label><input id="recipient-mobile" formControlName="mobile" autocomplete="tel" type="tel">
@@ -62,6 +76,7 @@
             <label for="order-notes">Order notes</label><textarea id="order-notes" rows="3" formControlName="notes" maxlength="1000"></textarea>
             @if (shippingForm.invalid && shippingForm.touched) { <p class="feedback error">Complete the required delivery address fields.</p> }
             <button class="checkout-button" type="submit" [disabled]="busy()">{{ busy() ? 'Placing order…' : 'Place order' }}</button>
+            <button class="address-secondary-button" type="button" [disabled]="addressBusy() || shippingForm.invalid" (click)="saveAddress()">{{ addressBusy() ? 'Saving address…' : 'Save this address for this business' }}</button>
           </form>
         </section>
       }
