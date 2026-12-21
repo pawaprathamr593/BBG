@@ -62,7 +62,8 @@
               }
             </select>
             @if (addressLoading()) { <p class="summary-note" role="status">Loading saved addresses…</p> }
-            @if (addressError()) { <p class="feedback error" role="alert">{{ addressError() }}</p> }
+            @if (addressError()) { <p class="feedback error" role="alert">{{ addressError() }}</p><button class="address-secondary-button" type="button" [disabled]="addressLoading()" (click)="loadAddresses()">Retry saved addresses</button> }
+            @if (!addressLoading() && !addressError() && addresses().length === 0) { <p class="summary-note">No saved addresses for this business yet. You can enter one below and save it.</p> }
             @if (selectedAddressId()) {
               <button class="address-secondary-button" type="button" [disabled]="addressBusy()" (click)="makeDefaultAddress()">Make this the default address for this business</button>
             }
