@@ -82,3 +82,10 @@ GitHub Actions Frontend validation run 43561809920 completed successfully on 14 
 - Unit tests: passed
 
 The build has non-blocking component stylesheet budget warnings, including the storefront cart and existing business directory/home styles. Browser accessibility review, Lighthouse/SEO audit, end-to-end user journeys, real-device PWA install/offline testing and production URL verification remain outstanding. No merge or deployment was performed.
+
+## Storefront checkout saved addresses
+
+- The existing cart page loads the selected storefront business detail and uses `business.tenant_id` as the context for saved address operations.
+- Checkout loads the current business's saved addresses, applies the default address when one exists, and allows the customer to select another saved address or enter a different delivery address.
+- Customers can explicitly save the current shipping details for that business or set the selected saved address as that business's default. Address-book failures are shown separately and do not block manual checkout address entry.
+- Checkout continues to submit the existing `shipping_address` object to the Cart API. It does not send a new address ID or alter the checkout contract. The backend remains authoritative for tenant eligibility and ownership.
